@@ -122,38 +122,6 @@ python pt.py sites                                                 # both sites,
 `pt run` points the pipeline at that directory with `PT_SITE_DIR`; see `CONTRACT.md` for exactly
 what moves with a site and what stays with the engine.
 
-### More than one checkout on one machine
-
-A site repository is usually a *copy* of this engine at a tag, so a machine can hold two engines and
-one AI endpoint. The endpoint queue is keyed by host but its file lives with the checkout, which means
-two queues and one model: nothing fails, model passes interleave, and a run can still be killed by its
-own service timeout for a reason no log names. One setting per machine makes it one queue:
-
-```bash
-# in every checkout's .env on this machine
-PT_ENDPOINT_LOCK_DIR=/home/you/.papertrail/endpoint-queue
-```
-
-A run that has not been told to share is not silently ignored: each run leaves a breadcrumb while it
-holds the endpoint, and a neighbour checkout is named by site and directory in the log, in `--status`,
-in `pt doctor` and in `health.json → warnings` — either as *taking turns*, or as *each queue in its
-own .locks, so they are not taking turns*, with the fix named.
-
-A pinned copy can also be older than the tool that configured it, and then it ignores the instruction.
-So the engine scans its own source for the `PT_`/`PP_` names it reads and reports the ones it has never
-heard of, in the log and in `health.json → environment.unread`. `PT_DOTENV=off` or
-`PT_DOTENV=/path/to/.env` says which file a run reads (it always prints what it read), which is how the
-test battery keeps measuring the same thing after an operator edits `.env`.
-
-```bash
-# make a site repository out of this checkout, pinned at one tag, config and .env carried over
-python tools/papertrail-vendor.py --dest ../my-site --slug my-site --tag v0.9.0 \
-       --name "My Site" --base-url https://my-site.example
-```
-
-It writes `ENGINE.lock` (tag, commit, date) and refuses to be quiet about any `.env` key that pinned
-copy cannot read. `--revendor` bumps the pin while keeping the site's own config, frontend and state.
-
 ## Known gaps, stated rather than discovered by you
 
 - **One template.** Its identity, languages, footer links and shell labels come from `site.json`, but
