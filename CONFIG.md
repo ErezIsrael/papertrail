@@ -103,6 +103,40 @@ The site's **name in git is not its name in the world**: the Pages project, the 
 server directory keep whatever they were created with, while the reader-facing name lives only in
 `site.json`.
 
+### The links a site points at
+
+These are optional. Every one of them is a choice the operator makes, and the page says nothing about
+them if the operator says nothing.
+
+| key | what it is for | what happens when it is absent |
+|---|---|---|
+| `logo` | the glyph beside the wordmark (default `🕊`) | — |
+| `issues_url` | the "report a problem" link, and the tracker named in the sitemap of a copied page | no report-a-bug link |
+| `contact_email` | the `mailto:` in the footer, and the `email` in the structured data | no contact link |
+| `donate_url` | a donation link, **only ever** asked for by the site's own config | no donation link at all |
+| `dataset_name` / `dataset_description` | the `Dataset` in the structured data, which otherwise falls back to a sentence the engine wrote | the engine's own sentence is used |
+| `footer_links` | replaces the whole footer link list; `{site}` in a url expands to `base_url` | privacy / terms / accessibility, plus report-a-bug and contact when those keys are set |
+
+**What a build does when the frontend in the site directory is another site's finished page.** A site
+directory may carry its own `app/` instead of the engine's template — that is how this deployment works.
+When such a page calls itself a name that is not this site's, `pt build`:
+
+- restates the crawler-visible identity: title, description, social card, canonical, `og:url`, structured data;
+- restates the **accessible name of the page's landmark** and the **wordmark text**, which a crawler and a
+  link preview read before any script runs;
+- restates the previous owner's **donation, mailbox and repository links** from `site.json`, or removes
+  them when this site names nothing to put in their place. A donation link is the starkest case: money,
+  asking a reader to send it to a stranger;
+- says all of this in the build note, and says out loud how many static strings are in a language this
+  site does not publish — a reader with JavaScript sees this site's language, while a crawler, a preview
+  and a no-JS browser see the copied page's.
+
+Two things it will not do. It will not rewrite the copied page's **UI strings**: the page has no markers
+for the build to work from, so guessing at them would change meaning. And it will not touch any of this
+when the page already calls itself this site's name — otherwise building a deployment would edit the
+deployment, removing links its owner chose. `tools/check-new-site.py` tests that pair: a copied page gets
+restated, a site's own page does not.
+
 ### The languages a site publishes
 
 `site.json → languages` is not a display preference; it is what the pipeline is allowed to produce.
@@ -332,7 +366,19 @@ from the corpus. Refusing to publish is the honest option; two sites crowding on
 
 Fetches are **not** covered by the queue — they touch no model, and serialising them would make every
 site wait for the slowest publisher. `--fetch-only` makes no model call and does not join the queue.
-`pt doctor` prints who wants the same machine and who holds it now; `--status` does too.
+`pt doctor` prints who wants the same machine and who holds it now; `--status` does too. In a checkout
+holding several sites, doctor refuses to guess which site to doctor and answers the endpoint question
+anyway — which sites want the same model, and who is at it now, are facts about the checkout.
+
+**What a run leaves on disk.** `<site>/app/health.json`, the run report beside the payload. Every run
+writes one: a run that published, a run told to skip the upload, a run that stopped at the queue, and a
+run whose feeds answered nothing (`foundNothing: true`, `published: false`, `stillPublishedAt` naming what
+is still serving). It is gitignored, and `pt build` refuses to copy it into a deploy tree — in production
+`/health.json` is the Function's route, and a static copy next to it would be a second, quieter source of
+truth. `pt serve` hands the file to the preview server, which is how a site that has never been published
+can still say what its first run did. In that preview, `/sitemap.xml`, `/s/*` and `/events/*` answer 501
+with the Function that owns them and the local way to render them, and a path that does not exist is a 404
+naming the tree it searched — the preview is not allowed to look fine when it is not.
 
 The queue is per checkout: sites in one checkout share it, two checkouts on one machine pointing at
 one endpoint do not. Switch it off with `PT_ENDPOINT_LOCK=off` (health then says the queue is off).
