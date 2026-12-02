@@ -1,6 +1,10 @@
-# Peace Paths is meant to be read, cited and indexed: it is a public record of peace
-# initiatives, and every /s/<tracker> page exists to be linked to.
+# This site is meant to be read, cited and indexed: every /s/<tracker> page of
+# it exists to be linked to.
+#
+# `pt build` fills the Sitemap line below from site.json.
+# With no base_url set, that line is commented out instead of pointing a crawler
+# at a site that is not this one.
 User-agent: *
 Allow: /
 
-Sitemap: https://peace-paths.pages.dev/sitemap.xml
+Sitemap: {{BASE_URL}}/sitemap.xml
