@@ -1,0 +1,7 @@
+[
+  ["Example Daily", "https://example.com/rss/world.xml", "media"],
+  ["Example Wire", "https://example.org/news/rss", "wire"],
+  ["Example State Broadcast", "https://example.net/feed", "state"],
+  ["Example Independent", "https://example.io/feed/", "independent", "The Example Independent"],
+  ["Topic section of a big newspaper", "https://news.example.com/rss/section/opinion", "media", "Example Times"]
+]

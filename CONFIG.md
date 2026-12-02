@@ -1,0 +1,276 @@
+# Local configuration
+
+The repository is a **general engine**: fetching, filtering, classifying, resolving, narrating,
+translating, publishing, and the front-end. What it publishes is decided by files that stay on
+the machines that run it. Nothing that encodes one person's subject, sources, wording, AI server
+or Cloudflare account is in git.
+
+| Local file (gitignored) | Example in git | What it decides |
+|---|---|---|
+| `.env` | `.env.example` | AI server URL and model, Cloudflare token/account, KV namespace id |
+| `site.json` | `site.example.json` | who the site is for its readers: `slug`, `name` and `tagline` (one string, or one per language), `base_url` (the address it answers on), `languages` and `default_language`. The pipeline publishes this into the payload as `meta`, and the pages read it from there |
+| `categories.json` | `categories.example.json` | which subjects the site tracks, what kind of thing each one is (`frame`: a `process` with a stage ladder, or a `facet` with none), their stages, and their `keywords` — the keyword *prior* handed to the classifier comes only from here, never from the code |
+| `vocabulary.json` | `vocabulary.example.json` | the words and sentences the engine cannot know: `exclude_terms` (what this site never wants — sports, celebrity, product spam), `subject_terms` (what rescues an otherwise-excluded item), `outlet_names` (publishers that appear as headline suffixes without being feeds we read), `calque_repairs` (a loanword the model writes instead of the site's term, and what to replace it with), and `ui` — the phase ladder, the direction words, and the sentence templates that state a change of phase or direction, in each language the site speaks |
+| `rss-feeds.json` | `rss-feeds.example.json` | which feeds are read. Rows are `[feed name, url, tag]`, optionally `[name, url, tag, publisher]` — the 4th element names the real publisher when the feed is a section of a larger outlet or an aggregator link |
+| `rss-feeds.retired.json` | — | feeds that were measured to return nothing; a log, not input |
+| `source-profiles.json` | `source-profiles.example.json` | how each publisher leans (`lean`, `region`) — fed to the classifier and shown to readers as the source mix |
+| `stakeholders.json` | `stakeholders.example.json` | per-subject people and organisations to contact; reaches readers through the published payload |
+| `taxonomy.json` | `taxonomy.example.json` | output of `--review-taxonomy`, working data for proposing new subjects |
+| `prompts.json` | `prompts.example.json` | the editorial policy in words: what counts as relevant, what counts as progress, and the translation ask — `translation.he_glossary` / `.ar_glossary` (the terms your site insists on), `translation.rules` (how a sentence must read, including the calques your readers stumble over) and `translation.system`; an optional `translation.user` replaces the whole ask |
+| `wrangler.toml` | `wrangler.example.toml` | KV namespace id for local `wrangler` use; a git-integrated Pages project takes its binding from the dashboard |
+
+Three rules the code enforces rather than assumes:
+
+- **Missing input fails loudly.** A missing `rss-feeds.json` or `categories.json` stops the run
+  and names the example to copy. A missing `prompts.json` prints that the run is using the
+  built-in generic prompts, which state the output contract and hold no opinion about news.
+- **Nothing is baked in.** `ai-analyze-prod.py` has no model name, no KV namespace id, and no
+  subject vocabulary: no category keywords, no exclusion list, no outlet aliases, and no
+  reader-facing sentence of its own in any language but English. If `AI_MODEL` is
+  empty, `_resolve_model()` asks the server (`GET /v1/models`) and prints which model it chose. If
+  `CLOUDFLARE_KV_NAMESPACE_ID` is empty, publishing is refused rather than silently writing
+  somewhere else. If `vocabulary.json` is missing the run continues with no exclusion policy and
+  says so — because silence there would read as "the site excludes nothing"; a `ui` block that is
+  absent leaves the reader with English-only momentum and phase-change sentences, and the run says
+  that too.
+  `python tools/check-vocabulary.py` pins all of it: the shape of the lists, the absence of any
+  term list inside the pipeline, the exact wording a reader gets ("שינוי שלב: נוהל משא ומתן אל נחתם"),
+  a ratchet that fails if a Hebrew or Arabic word reappears in the code outside the month table —
+  the translation rules used to be exempt too, and are not any more —
+  pass-1 outcomes over 266 real fetched articles, and the fact that a
+  keyword tie is settled by category order rather than by dictionary order.
+- **Identity is configuration too, and it travels with the data.** `site.json` says who the site is
+  for its readers; the pipeline publishes it into the payload as `meta`, and everything that has to
+  name or address the site reads it from there — the server-rendered history page, the sitemap, the
+  language switcher in the browser. A missing `site.json` publishes the site with no name of its own
+  and says so; a `base_url` that is not an absolute URL, a `slug` with anything but lowercase letters,
+  digits and hyphens in it, and a `default_language` that is not one of `languages` are each reported
+  and then ignored, because the alternative is publishing a canonical URL, a storage key or a language
+  default that is quietly wrong. `python tools/test-functions.mjs` pins what the pages do with it: a
+  page titled with the name the payload carries, alternates only for the languages the payload
+  declares, and a sitemap and a page that cannot disagree about where the site lives.
+
+## What a clone gets, and what it can prove
+
+A fresh clone has none of the files above — only their `.example` twins. That is enough to run every
+offline check:
+
+```bash
+git clone <this repository> && cd <this repository>
+python tools/run-checks.py
+
+  config: example mocks only — this checkout has no local config at all
+  PASS  check-languages                    PASS: 0 problem(s)
+  …
+  9 passed, 0 failed, 4 skipped (pass --live for the model and live-site checks)
+```
+
+The rule that keeps that honest, in `tools/ptconfig.py`: a checker reads the deployment's file when
+the checkout has one and the shipped example when it does not, and the runner prints which. A check
+that would be measuring nothing says so — the 266-article keyword-prior counts and the pinned
+Hebrew/Arabic sentences are `skip`ped on mocks, because those numbers describe this deployment's
+keywords and words, and over the example they would describe the example.
+
+Two consequences worth knowing before you read a green row:
+
+- **The mocks are tested artifacts, not comments.** `prompts.example.json` and
+  `vocabulary.example.json` must agree — every term the example repairs is a term the example forbids,
+  and a replacement must not contain the word it replaces. (The example Arabic pair did exactly that,
+  which made one checker unsatisfiable for months.) Bans in an example are written one word at a
+  time, because that is the shape the coherence check can read; a phrase ban is split apart and stops
+  matching its repair pair.
+- **A missing tool is a skip that names the binary, never a pass.** `test-functions` needs `node`; the
+  model server has none, so its battery ends `8 passed, 0 failed, 5 skipped` plus
+  `⚠ 1 of those skips is a missing tool, not a choice: test-functions`.
+
+The local admin panel (`test/dev-serve.py`) needs one more piece of config, because it sshes to the
+machine that runs the pipeline: `PT_AI_SERVER=user@host`, in the environment or in `.env`. It is not
+a default in the code — a tracked address is one operator's network in everyone's clone — and with it
+unset the panel says so instead of failing to connect to a stranger's IP.
+
+## The identity the payload carries
+
+| field | who reads it |
+|---|---|
+| `meta.slug` | the browser, as the prefix of the storage key holding the reader's chosen language |
+| `meta.name` | the tab title, `og:site_name`, the JSON-LD brand, and the wordmark — each in the language the reader is being served |
+| `meta.tagline` | the strapline under the title, and the history page's one-line description |
+| `meta.baseUrl` | every `rel=canonical`, `og:url` and `hreflang` on a server-rendered page, and every `<loc>` in the sitemap. When it is set it wins over the request host, so a custom domain and the `pages.dev` mirror cannot disagree |
+| `meta.languages` | the language buttons a reader is offered, in the order the site lists them, and the alternates in the sitemap — always intersected with the languages `translations.json` can label |
+| `meta.defaultLanguage` | what a first-time visitor is served, in the browser and at `/s/<id>` with no `?lang=` |
+
+The site's **name in git is not its name in the world**: the Pages project, the KV namespace and the
+server directory keep whatever they were created with, while the reader-facing name lives only in
+`site.json`.
+
+### The languages a site publishes
+
+`site.json → languages` is not a display preference; it is what the pipeline is allowed to produce.
+It decides:
+
+- **which languages exist in the payload.** A reader-facing text carries one field per published
+  language (plus the engine's own working-language field, English, which the archive and the event
+  resolution compare — even on a site that publishes no English).
+- **what the translator is asked for.** One LLM call per chunk answers for every published language
+  at once; the answer shape, the count in its wording and the languages it names are built from this
+  list. A site publishing `en` alone runs **no translation stage at all**: no ask, no cache read,
+  no batch counter, no foreign-language field.
+- **which term lists are read**: `prompts.json → translation.<lang>_glossary`, one per target
+  language. A language the site publishes but names no terms for is reported, not left silent.
+- **what counts as a real translation.** The batch validator rejects a line that copies the source or
+  is written in a script no language of this site's is written in. Which scripts those are comes from
+  the site's own languages, so a site publishing Russian has its Cyrillic accepted and its stray
+  CJK rejected, while a Hebrew site is protected exactly as it always was.
+
+`language_names` is optional and only tells the model what to call a language ("Russian", not "ru");
+an unnamed code reaches the model as itself.
+
+`python tools/check-languages.py` pins all of the above by pointing the engine at throwaway
+`site.json` files and watching what it does — including that an English-only site makes **zero** LLM
+calls in the translation stages, which is the measurable half of PLAN.md milestone M0 0-4.
+
+### What a tracker is: a process with stages, or a facet without
+
+A `categories.json` row may say `"frame": "facet"`. Absent means `process` — the shape every tracker
+had before frames existed — and the difference is not cosmetic:
+
+| `process` (the default) | `facet` |
+|---|---|
+| publishes a ladder (`phases`, from the category, else the engine's generic one) and a rung inside it | publishes `phases: []` and `phaseIndex: null` |
+| is asked which stage the week reached | is not asked; an answer naming it is refused and counted in `phases.rejected` |
+| can report a stage change | cannot |
+| is told its rung in the narrative ask (`{STAGE_LINE}`) | is told it has no rungs, so the model cannot describe stages that do not exist |
+
+A facet that declares `phases` is told, at load, that its stages are ignored; a `frame` that is
+neither word is reported and treated as `process`.
+
+### One development, two facets: `also_in` and `sharedWith`
+
+An event may carry `also_in`: up to two *other* published subjects it can be read from. Each solution
+carries `sharedWith` — the same fact from the other side, `[{id, count}…]`, three at most, ordered by
+amount shared and then by id so the page does not reshuffle between runs.
+
+Membership stays single. The row lives in one tracker's `events` and gets one `solutionId`, so
+`keyMetric`, `initiativeCount`, `signalCounts` and `sourceMix` keep meaning "these rows, counted
+once". `also_in` is a pointer, and it is rendered as one: a chip beside a row in the archive naming
+the other facet, and one line above the archive saying how many of its rows another facet reads too.
+
+Which subjects qualify is decided by the same keyword prior the classifier is handed, not by the
+model, and the threshold is measured rather than guessed (on this site's archive):
+
+- a second subject needs **two of its own distinct terms** in the row's text, **or one term of three
+  words or more** — 11 of 123 sampled rows qualified, and every sample read correctly;
+- allowing a **single short term** put 63 of 123 rows in a second subject, most of them wrong.
+
+So `CROSS_LIST_MIN_TERMS = 2`, `CROSS_LIST_PHRASE_WORDS = 3` and `CROSS_LIST_MAX = 2` are constants
+for now; `pt calibrate` is the plan for making them configuration.
+
+`python tools/check-frames.py` (62 checks) pins all of it against the engine — including that
+cross-listing changes no number a reader sees, and that a tracker which already had a published
+history still gets its `frame` from `categories.json` rather than from the payload of an older run.
+
+### The numbers a site can turn (`tuning`)
+
+Every measurement decision the engine makes is a number, and a site about a subject with 300 reports
+a week is not served by the same similarity cut as one about a subject with 20. An optional
+`"tuning"` object in `site.json` sets them; leave it out (or leave a key out) and the default below
+is used. Every default is the value measured on this deployment, and `site.example.json` lists all of
+them.
+
+| `site.json → tuning` key | default | range | turning it up does |
+|---|---|---|---|
+| `archive_max_passes` | `4` | 1…10 | the merge keeps looking for pairs, one pass at a time |
+| `archive_chain_floor` | `0.6` | 0…1 | a row must resemble every member of a group, not just its combined wording, before it joins — 0 allows folding through a bridging headline |
+| `archive_retention_days` | `45` | 7…365 | how long an event row stays in the pipeline's memory. `--daily` fetches a window; before this knob the window *was* the archive, and the published history lost everything older than it every night |
+| `archive_publish_rows` | `200` | 20…2000 | how many newest rows per tracker are published to `events/<id>.json` and rendered on `/s/<id>`. The file carries the true total beside them and the page says "newest N of M" — a capped list that reads as the whole subject is a lie by layout |
+| `archive_gate_sim` | `0.4` | 0.05…1 | how far below `archive_sim_threshold` a pair may go and still fold, once `archive_gate_words` is turned on |
+| `archive_gate_words` | `0` (off) | 0…12 | shared words that are **not** this tracker's own vocabulary needed for that lower tier. Turned on for this site's archive it folds 31 of 427 published rows, and reading those folds: five are re-phrasings of one attack, three are a statement *about* an event merged into the event, or one state's statement merged into another's. The archive stores who reported an event, not who did it, so words alone cannot separate them — which is why the default is off. See `tools/check-archive-dedupe.py`. |
+| `archive_sim_threshold` | `0.55` | 0.05…1.0 | rows merge into one development more easily — and a false merge deletes an event |
+| `archive_window_hours` | `192` | 1…1440 | rows further apart in time can still be recognised as one development |
+| `articles_per_feed` | `8` | 1…50 | more rows arrive from each feed |
+| `cross_list_max` | `2` | 1…6 | one event may name more facets it can be read from |
+| `cross_list_min_terms` | `2` | 1…8 | an event is read from another facet on fewer matching terms — measured, 1 would cross-list half a corpus |
+| `cross_list_phrase_words` | `3` | 2…8 | a shorter phrase from another facet is enough to cross-list |
+| `daily_window_days` | `7` | 1…30 | a daily run reads further back |
+| `fast_window_hours` | `6` | 1…72 | a fast run reads further back |
+| `milestone_shared_entities` | `3` | 1…12 | fewer shared actors are needed to call two turning points the same event |
+| `milestone_sim_threshold` | `0.2` | 0.01…1.0 | milestones merge on less shared wording |
+| `milestone_window_hours` | `36` | 1…336 | a turning point re-proposed later is still recognised as the same one |
+| `recent_events_inline` | `40` | 1…200 | more of the activity feed travels inside data.json instead of being fetched per tracker |
+| `seen_days` | `30` | 1…180 | an article key is remembered longer before it may be fetched again |
+| `shared_facets_listed` | `3` | 1…10 | a tracker's page names more of the facets it shares rows with |
+| `stale_after_hours` | `26` | 2…168 | the site waits longer before telling a reader it is out of date |
+| `translation_cache_max` | `8000` | 100…100000 | more past translation decisions are kept between runs |
+
+Three rules, pinned by `python tools/check-tuning.py`:
+
+- **A knob is wired, not read into a variable.** The checker runs the engine's own functions and
+  proves that raising `archive_window_hours` folds a pair the default keeps two rows apart, that
+  lowering `recent_events_inline` ships fewer rows, and that `cross_list_min_terms: 1` cross-lists an
+  event that the default refuses to. (It also looks for the trap that made two of these knobs inert
+  while they were being written: a default *argument* — `def f(threshold=ARCHIVE_SIM_THRESHOLD)` —
+  is bound at import, so a site could set the constant and the function would keep working to the
+  old one.)
+- **A typo is reported, not obeyed.** An unknown key, a value of the wrong kind, a boolean in place
+  of a number, and a value outside the range where it means anything are each printed and left at the
+  default. Silence there would mean a config file quietly changing what counts as one development.
+- **The table, the constants and the example cannot drift.** The checker asserts that every
+  documented default equals the value the engine actually starts with, and that
+  `site.example.json` shows every knob at that default.
+
+Choosing these numbers from a corpus rather than from one deployment's measurements is
+`pt calibrate` (deferred). Until then they are at least visible and settable.
+
+## The translation ask, and the two lists behind it
+
+`prompts.json → translation` holds the whole ask, assembled by the mechanism out of four parts:
+`system` (who the model is told to be), `rules` (how a translated sentence must read, including the
+literal calques this site forbids), `he_glossary` / `ar_glossary` (the terms the site insists on,
+term by term), and an optional `user` that replaces the assembled ask outright. The engine ships a
+fallback that keeps the style rules and **no** term list, because the engine has no vocabulary.
+
+That distinction is measured, not assumed. `python tools/ab-translate.py` runs a reassembly of this
+prompt over 25 published lines — lines chosen because they tempt the forbidden forms, and real
+reporting — and reports per variant: parse rate, per-line completeness in both scripts, how many
+forbidden forms came back, how often the term list was obeyed, and how long each chunk took. It
+re-sends a second identical variant as a control, which is how we know the ask is deterministic on
+this endpoint. Measured on 2026-12-01: the configured ask and its control returned 0 forbidden
+calques and identical output; the engine fallback returned 4 (`רטוריקה`, `חיכוך`, `استقطاب`,
+`احتكاك`); and a variant that moved the ban list into the term lists instead of the rules returned
+0 — so *whether* the site lists its bans matters, *where* it lists them does not.
+
+`vocabulary.json → calque_repairs` is the enforcement half of the same decision: it rewrites the
+forbidden term in published text, and on load it drops cache entries that still carry it, so an old
+answer cannot survive a new decision. Only terms with a known better word are in that list — a prose
+ban in `rules` with no replacement deliberately does not evict, because it would evict, be
+retranslated into the same word, and churn forever. `check-vocabulary.py` reports which forbidden
+terms have a repair pair and which rely on the model alone.
+
+## The two running copies
+
+`prompts.json`, the feed list, the source profiles and the rest exist **on the laptop and on the
+update server**, and since neither is in git they do not sync on their own.
+
+```bash
+# laptop -> server (checks every file parses on both ends before and after copying)
+./sync-local-config.sh erez@<AI_SERVER_IP>
+```
+
+After a `git pull` on the server, files that were removed from tracking are deleted from the
+working tree — restore them from the local copy first (the operator keeps theirs in
+`~/peace-paths-local/`, and the laptop's copy lives in `local-config/`).
+
+## Where a value can come from, and which one wins
+
+Three places can hold the same variable, in this precedence order:
+
+1. `.env` next to `ai-analyze-prod.py` — read with `load_dotenv(override=True)`, so it **beats the
+   shell and the Windows user environment**. If it is missing, the loader also looks in the script's
+   parent directory once.
+2. The process or user environment (`LLAMA_CPP_URL` and `AI_MODEL` are set at Windows *User* scope on
+   the operator's laptop, which is why a checkout with no `.env` still finds an AI server).
+3. The code's own defaults — which are deliberately unusable-but-honest: `http://localhost:8080`, an
+   empty model (the server is then asked), and an empty KV namespace id (publishing is refused).
+
+A stale value in the user environment is invisible while `.env` exists, and takes over the moment
+`.env` is removed. Check both when a run talks to an unexpected model or server.

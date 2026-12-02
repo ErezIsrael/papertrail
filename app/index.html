@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="{{LANG}}" dir="{{DIR}}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Identity lives in site.json. `pt build` substitutes these markers into static HTML before
+         a deploy, because a crawler that does not run JavaScript has to read the real name here —
+         leaving a placeholder for the browser to fix is how a site starts lying to search engines. -->
+    <title>{{SITE_TITLE}}</title>
+    <meta name="description" content="{{DESCRIPTION}}">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛤</text></svg>">
+
+    <!-- Social preview (WhatsApp / Telegram / X / Facebook) -->
+    <meta name="theme-color" content="#0a1628">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="{{SITE_NAME}}">
+    <meta property="og:title" content="{{SITE_TITLE}}">
+    <meta property="og:description" content="{{DESCRIPTION}}">
+    <meta property="og:image" content="{{BASE_URL}}/og.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:locale" content="{{OG_LOCALE}}">
+    {{OG_LOCALE_ALTERNATES}}
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="{{SITE_TITLE}}">
+    <meta name="twitter:description" content="{{DESCRIPTION}}">
+    <meta name="twitter:image" content="{{BASE_URL}}/og.png">
+
+
+    <!-- Structured data for the home screen. Static on purpose: the tracker list lives in
+         the payload and the per-tracker pages carry their own server-rendered JSON-LD
+         (functions/s/[id].js), so a hand-maintained list here would be the one place the
+         site could claim a tracker that no longer exists. -->
+    {{JSON_LD}}
+    <!-- The default UI is Hebrew: fetch its font subset immediately. -->
+    {{FONT_PRELOAD}}
+    <link rel="stylesheet" href="styles.css?v=0.9.4">
+</head>
+<body>
+    <a href="#solutionsGrid" class="skip-link">{{T:skipToContent}}</a>
+    <div class="app" role="main" aria-label="{{SITE_NAME}}">
+
+        <!-- ── Header ──────────────────────────────── -->
+        <header class="header" aria-label="Header">
+            <div>
+                <h1 class="logo"><a href="#">🕊 <span id="logoText">{{SITE_NAME}}</span></a></h1>
+                <div class="tagline" id="taglineText">{{SITE_TAGLINE}}</div>
+            </div>
+            <div class="header-right">
+                <span class="last-updated" id="lastUpdated"></span>
+                <span class="refresh-badge" id="refreshBadge" title="{{T:autoRefresh}}">↻</span>
+            </div>
+        </header>
+
+        <!-- ── Controls Bar (lang + info + theme) ──── -->
+        <div class="controls-bar">
+            <div class="lang-switcher" id="langSwitcher"></div>
+            <div class="controls-right">
+                <button class="theme-toggle" id="themeToggle" title="{{T:darkMode}}">🌙</button>
+                <div class="info-link"><a href="#" id="infoBtn">ℹ {{T:howItWorks}}</a></div>
+            </div>
+        </div>
+
+        <!-- ── Classification Warning ──────────────── -->
+        <div id="classificationWarning" class="classification-warning"></div>
+
+        <!-- ── Freshness (pipeline run report) ─────── -->
+        <!-- Shown when the payload is older than the pipeline's own grace period, or when
+             the Pages Function had to serve the last good publish. Hidden by app.js. -->
+        <div id="staleWarning" class="status-banner" role="status"></div>
+
+        <!-- ── Welcome / Momentum Banner ───────────── -->
+        <div class="momentum-banner" id="momentumBanner">
+            <div class="momentum-text">
+                <p class="welcome-text" id="welcomeText"></p>
+                <p class="momentum-summary" id="momentumSummary"></p>
+            </div>
+        </div>
+
+        <!-- ── Live Activity Feed ──────────────────── -->
+        <div class="activity-section">
+            <h2 class="section-heading"><div class="section-header collapsible-toggle open" role="button" tabindex="0" aria-expanded="true" aria-controls="activityFeed"><span class="live-dot"></span>{{T:recentActivity}}</div></h2>
+            <div class="activity-feed collapsible-body open" id="activityFeed"></div>
+            <button class="activity-more" id="showMoreActivity" type="button"></button>
+        </div>
+
+        <!-- ── Solutions Grid (dynamic) ────────────── -->
+        <div class="category-group">
+            <h2 class="section-heading"><div class="section-header">{{T:solutions}}</div></h2>
+            <div id="solutionsGrid" aria-live="polite" aria-busy="true">
+              <div class="skeleton-card" aria-hidden="true"><div class="skeleton-line w40"></div><div class="skeleton-line w90"></div><div class="skeleton-line w80"></div><div class="skeleton-line w60"></div></div>
+              <div class="skeleton-card" aria-hidden="true"><div class="skeleton-line w40"></div><div class="skeleton-line w90"></div><div class="skeleton-line w70"></div><div class="skeleton-line w50"></div></div>
+            </div>
+        </div>
+
+        <!-- ── Quiet tracks (no new developments; archive) ── -->
+        <div class="category-group quiet-section" id="quietTracks" hidden>
+            <h2 class="section-heading"><button class="section-header collapsible-toggle quiet-header" id="quietTracksHeader" type="button">{{T:quietTracks}}</button></h2>
+            <div class="collapsible-body quiet-list" id="quietTracksList"></div>
+        </div>
+
+        <!-- ── Footer ──────────────────────────────── -->
+        <footer class="footer">
+            <p>{{T:footerDisclaimer}}</p>
+            <p>{{T:footerDataBefore}}<span id="feedCount">{{FEED_COUNT}}</span> {{T:footerDataAfter}}</p>
+            <p>{{T:footerAlgorithmic}}</p>
+            <nav class="footer-links" aria-label="Footer links">
+              {{FOOTER_LINKS}}
+            </nav>
+        </footer>
+    </div>
+
+    <!-- ── Modal ───────────────────────────────────── -->
+    <div class="modal-overlay" id="modalOverlay">
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalContent">
+            <div id="modalContent"></div>
+            <button class="modal-close" id="modalClose">{{T:close}}</button>
+        </div>
+    </div>
+
+    <script src="app.js?v=0.9.4"></script>
+</body>
+</html>

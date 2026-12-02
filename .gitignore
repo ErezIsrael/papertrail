@@ -1,0 +1,110 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Generated runtime data — uploaded to KV, never committed
+categories-researched.json
+solutions.json
+ai_cache.json
+full_run.json
+tmp_cats.json
+ai-output.json
+data.json
+app/solutions.json
+app/data.json
+
+# Built deploy trees (pt build output; the deploy happens on GitHub)
+build/
+
+# Logs
+*.log
+deploy-log.txt
+server.log
+
+# Cloudflare Wrangler
+.wrangler/
+app/.wrangler/
+
+# Secrets
+.env
+
+# Local configuration — this deployment's editorial policy and infrastructure, deliberately not
+# in git: the name the site shows readers and where it is served from, which subjects are tracked,
+# which sources are read, how those sources lean, whom to contact, and the wording of the prompts.
+# Each has a *.example.* counterpart in git, and .env
+# covers the machine-specific URLs and ids. See CONFIG.md for what each file is for.
+categories.json
+site.json
+vocabulary.json
+taxonomy.json
+stakeholders.json
+rss-feeds.json
+rss-feeds.retired.json
+source-profiles.json
+prompts.json
+wrangler.toml
+
+# Working copies of that config on the operator's machine
+local-config/
+
+# OS
+Thumbs.db
+DSKTOP.ini
+nul
+
+# Temp/debug files
+debug_*.txt
+tempfeedspot.html
+
+# The local server's fixtures and logs — the launcher itself (test/dev-serve.py) is tracked
+test/*
+!test/dev-serve.py
+
+# Removed local-only copies, kept as a snapshot (see AUDIT §23)
+dev-environment/
+archive/
+
+# Legacy scripts (replaced by ai-analyze-prod.py and test/dev-serve.py)
+ai-analyze.py
+
+# Deployment/scheduler config — machine-specific
+schedule.xml
+auto-deploy.bat
+auto-update.json
+auto-deploy.sh
+install-scheduler.bat
+deploy.bat
+deploy.sh
+run-dev.bat
+run-test.bat
+
+# Generated/reports
+phase-check-report.json
+phase-check.log
+
+# Junk files from bad path handling
+nul
+C:*
+UsersErez*
+-w
+
+# AI pipeline staging outputs
+staging/
+
+# Local demo/debug HTML
+app/demo.html
+
+# One-off scripts (local use only)
+check-phases.py
+
+# Research docs (local reference)
+research/
+
+# Lock files (runtime only, prevents concurrent updates)
+.locks/
+screenshots/
+temp/
+
+# Pipeline runtime state between runs (translation cache, seen articles)
+.state/

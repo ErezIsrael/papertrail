@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="{{LANG}}" dir="{{DIR}}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{T:notFoundTitle}} — {{SITE_NAME}}</title>
+    <meta name="robots" content="noindex">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛤</text></svg>">
+    {{FONT_PRELOAD}}
+    <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+    <div class="app" role="main" aria-label="{{SITE_NAME}}">
+        <header class="header">
+            <div>
+                <h1 class="logo"><a href="/">{{LOGO}} {{SITE_NAME}}</a></h1>
+                <div class="tagline">{{SITE_TAGLINE}}</div>
+            </div>
+        </header>
+
+        <div class="momentum-banner stable">
+            <div class="momentum-text">
+                <p class="welcome-text">{{T:notFoundBody}}</p>
+                <p class="momentum-summary">{{T:notFoundExplain}}</p>
+            </div>
+        </div>
+
+        <p style="text-align:center; margin-top:8px">
+            <a class="footer-link" href="/">{{T:backHome}}</a> ·
+            <a class="footer-link" href="{{ISSUES_URL}}">{{T:reportBrokenLink}}</a>
+        </p>
+    </div>
+</body>
+</html>
