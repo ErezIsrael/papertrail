@@ -1,0 +1,6 @@
+# The engine repository is LF everywhere: it is cloned on Linux and macOS as well, and a# pinned copy that flips endings between machines makes every diff unreadable.
+* text=auto eol=lf
+*.woff2 binary
+*.png binary
+*.ttf binary
+*.zip binary
