@@ -59,37 +59,18 @@ taught us, are [docs/invariants.md](docs/invariants.md).
 
 ## Reader-visible behaviour you can turn
 
-`site.json → tuning` holds the numbers that decide what a reader sees — the archive's similarity
-thresholds, how many days of history are kept (`archive_retention_days`) and how many rows are
-published per tracker (`archive_publish_rows`), the fetch windows, the translation cache size, how long
-a run waits its turn at a shared model (`endpoint_wait_minutes`), when a page admits it is stale. The
-list is the engine's, not this file's: `pt settings` prints every knob with its default, its accepted
-range, the value in force and whether this site set it. A bad knob name, a wrong type or an
-out-of-range value is reported and left at its default, and `tools/check-tuning.py` proves that moving a
-knob moves *behaviour*, not a variable.
-
-### Asking the engine what it reads
-
-```bash
-python pt.py settings --site <slug>          # identity, every knob, the verdicts, the last run
-python ai-analyze-prod.py --settings --settings-out report.json   # the same answer as JSON
-```
-
-The report is the engine describing itself: the `site.json` path it read, the identity as parsed, keys
-nothing reads, the knobs, the engine's own sentences about values it refused to use, environment
-variables this version has never heard of (a pinned copy that cannot honour a key says so instead of
-ignoring it), the last run's report, and where a site's payload, state, locks and corpus live. It is a
-question, not a run: it creates no `staging/`, `.locks/` or `.state/`. A settings UI is meant to render
-this report rather than keep its own copy of the field list — the engine's `SITE_FIELDS` table exists so
-the form can be generated from the reading rules. A panel built on it is not shipped yet (roadmap M6).
+`site.json → tuning` holds 22 knobs with documented ranges — the archive's similarity thresholds,
+how many days of history are kept (`archive_retention_days`) and how many rows are published per
+tracker (`archive_publish_rows`), the fetch windows, the translation cache size, when a page admits
+it is stale. A bad knob name, a wrong type or an out-of-range value is reported and left at its
+default, and `tools/check-tuning.py` proves that moving a knob moves *behaviour*, not a variable.
 
 ## What works today, and what does not
 
 - **Works:** the pipeline, the archive resolution, trilingual (or single-language) output, the
   published payload and its KV fallback, server-rendered `/s/<id>` history pages with structured
   data, `health.json` reporting its own run, a wizard that turns a subject into a running local site,
-  and the offline battery that pins the rules (it prints its own tally, because "how many checks" is
-  the least interesting thing about a check).
+  and the offline battery (12 checks) that pins the rules.
 - **One template, not several:** the default frontend is the only one. `pt build` substitutes a
   site's identity, languages, footer links and shell labels from `site.json` into static HTML — so a
   crawler reads the real name without running JavaScript. Multiple visual templates are on the
@@ -98,7 +79,7 @@ the form can be generated from the reading rules. A panel built on it is not shi
   sites across the day. What is built: the fetch corpus (shared per checkout, conditional GET,
   recovery for a feed that goes quiet) and the endpoint queue (one model, one site asking at a time).
   `pt` today is
-  `wizard / new / sites / doctor / check / build / serve / run / settings / publish --dry-run`.
+  `wizard / new / sites / doctor / check / build / serve / run / publish --dry-run`.
 - **Deliberately not supported:** publishing a payload that hides how old it is, or a page that
   counts the same development more than once. Those are invariants, not settings.
 

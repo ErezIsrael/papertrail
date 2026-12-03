@@ -485,6 +485,11 @@ its default, its accepted range, its effective value and whether this site set i
 last run's report, and where a site's payload/state/locks/corpus live. A report is a question, not a
 run: it creates no `staging/`, `.locks/` or `.state/` in a site directory.
 
+A site file may declare `schema_version` (`pt new` writes it). It is **read**, not decorative: a number
+this engine does not know is reported as what it is — a file written by a newer tool, being read by an
+older pinned copy of the engine, possibly holding keys that copy cannot see. A file with no version key
+is read exactly as it always was, with no complaint.
+
 `admin/`'s **General** page is built entirely out of that report plus the update server's unit files.
 It holds no field list, no knob list and no range of its own — the engine's `SITE_FIELDS` table names
 the identity fields and says which code reads each one, and `TUNABLES` supplies every number. The page
