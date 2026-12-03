@@ -37,12 +37,19 @@ let translations = {};
 // round-trips in front of the first contentful paint.
 const _translationsReq = fetch('./translations.json')
   .then(r => (r.ok ? r.json() : null)).catch(() => null);
-// The Pages Function adds X-Peace-Paths-Data: kv | snapshot. Only the function knows
+// Served-from signal. The Pages Function names the copy it answered with under two header
+// names: the one CONTRACT.md declares, and the older one this engine grew up with. Read the new
+// one and fall back to the old, so this file works against a pin that predates the rename.
+function servedFromHeader(r) {
+  return r.headers.get('X-Papertrail-Data') || r.headers.get('X-Peace-Paths-Data') || 'kv';
+}
+
+// The Pages Function adds that header: kv | snapshot. Only the function knows
 // whether it had to rescue the publish, and the payload cannot say that about itself.
 const _dataReq = fetch('./data.json').then(async r => {
   if (!r.ok) return null;
   const payload = await r.json();
-  return { payload, servedFrom: r.headers.get('X-Peace-Paths-Data') || 'kv' };
+  return { payload, servedFrom: servedFromHeader(r) };
 }).catch(() => null);
 // The pipeline's run report. A missing report is treated as "no evidence", never as
 // good news — the banner then falls back to the payload's own timestamp.
@@ -1582,7 +1589,7 @@ setInterval(async () => {
     const res = await fetch('./data.json', { cache: 'no-store' });
     if (res.ok) {
       const fresh = await res.json();
-      dataServedFrom = res.headers.get('X-Peace-Paths-Data') || 'kv';
+      dataServedFrom = servedFromHeader(res);
       if (fresh.lastUpdated !== data.lastUpdated) {
         data = fresh;
         applySiteMeta();

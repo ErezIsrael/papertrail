@@ -132,9 +132,12 @@ what moves with a site and what stays with the engine.
   engine tracks no card image at all. When the frontend in a site directory was copied from another
   deployment, the build removes that deployment's card file instead of showing its brand on this site's
   links, and says so. Drawing your own is a human act, or your own tool: `pt build` cannot do it.
-- **`X-Papertrail-Data` is declared in `CONTRACT.md` and not yet emitted.** The Functions still set
-  only the header name this engine grew up with (`X-Peace-Paths-Data`), which readers already act on.
-  Adding it is a measured change to a live response, not a rename.
+- **The served-from header now answers under two names, and the old one is not retired yet.**
+  `CONTRACT.md` declared `X-Papertrail-Data` while the Functions emitted only `X-Peace-Paths-Data`,
+  the name this engine grew up with. The contract was made true by sending both on every answer
+  (`kv | snapshot | none`), because a rename that changes one side at a time breaks the page in
+  between — and a site's frontend is its own file, so the old name can only be dropped per site, once
+  that site reads the new one. `tools/test-functions.mjs` fails if the two names ever disagree.
 - **The feed-fetching user-agent is still the engine's old name.** A UA decides which feeds answer;
   this one already sees 429s on some hosts, so renaming it needs its own measurement.
 - **A fetch window is not a memory, and a shared corpus now catches part of what falls through it.**
