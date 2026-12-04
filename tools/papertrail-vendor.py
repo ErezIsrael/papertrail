@@ -962,6 +962,17 @@ if __name__ == "__main__":
         _real_out.write(_buf.getvalue())
         _real_out.flush()
     except (BrokenPipeError, OSError):
-        sys.stderr.write("note: the report could not be shown (stdout was closed early); the work itself "
-                         "finished. Re-run without `| head` to read it.\n")
+        # The note about a lost report must not die on the same closed pipe: `2>&1 | head -2` is a normal
+        # way to run this tool, and stderr is then the very pipe that hung up. The job has already
+        # finished, so a lost echo is not a failure and the exit code stays the one the tool meant.
+        # (Measured on Windows: with the note unguarded, the exit code here was still 0 — the guard is
+        # defence in depth, not the explanation for a chain that once stopped after this tool ran. Do not
+        # believe that a broken pipe is harmless in general: unbuffered prints into a closed pipe killed
+        # this tool mid-job once already, which is why the report is buffered at all.)
+        try:
+            sys.stderr.write("note: the report could not be shown (stdout was closed early); the work itself "
+                             "finished. Re-run without `| head` to read it.\n")
+            sys.stderr.flush()
+        except (BrokenPipeError, OSError):
+            pass
     sys.exit(_code)
