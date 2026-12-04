@@ -70,6 +70,25 @@ rendering of ours, not a source.
 5. Batteries for different trees may run at the same moment — they do, routinely. Scratch is per process
    (`mkdtemp`, or a pid in the filename), so one machine's two runs cannot delete each other's fixtures.
 
+## Writing a commit message
+
+Write it to a file with a **quoted** heredoc and commit with `-F`:
+
+```bash
+MSG="$(mktemp --suffix=.txt)"
+cat > "$MSG" <<'MSGEOF'
+a sentence with `backticks`, $(parentheses) and "quotes" is safe here
+MSGEOF
+git commit -F "$MSG"
+```
+
+Never assemble a message with `printf '%s\n' "text containing `backticks`"`: the shell runs those
+backticks as command substitution before git sees a character of it. Measured on 2026-12-04: two
+pin-bump messages shipped with holes exactly where the paths had been — "its ignore rules match , , and
+wherever they appear" — and one of them was already pushed, where the only honest remedies are a
+follow-up commit or a line in the audit log, never a rewrite of a branch the update server
+fast-forwards from.
+
 ## Writing to a file in this tree
 
 Patch scripts here build the whole new text first, write it to `<file>.patched-tmp`, re-read it, and only
