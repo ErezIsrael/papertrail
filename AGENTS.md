@@ -12,10 +12,11 @@ treats these files as read-only and gets the engine to that site by bumping a pi
 | path | what it is | tracked by |
 |---|---|---|
 | `ai-analyze-prod.py`, `pt.py`, `functions/`, `app/` (template with `{{markers}}`), `tools/` | the engine, authored here | this repository |
-| `CONTRACT.md`, `CONFIG.md`, `docs/invariants.md`, `README.md`, `START-HERE.md` | engine prose, authored here | this repository |
+| `CONTRACT.md`, `CONFIG.md`, `docs/invariants.md`, `README.md` | engine prose, authored here | this repository |
+| *(no `START-HERE.md` here)* | a site's `START-HERE.md` is **generated into the site** by `pt new`/`pt wizard` from the answers that run just took — it is not authored in the engine, and there is nothing to read at this path | written into the site |
 | `*.example.json`, `site.example.json` | the mocks a fresh clone runs the battery against | this repository |
 | `examples/<slug>/` | the editorial recipe of a real site — its `site.json`, `categories.json`, `rss-feeds.json`, `prompts.json` — so a stranger can see what a site consists of. **The engine's own: it is never vendored into a site**, and a bump takes back what pins up to v0.9.30 left there | this repository |
-| `sites/<slug>/` | **real site checkouts inside the engine tree**, each its own git repository carrying a pinned copy of the engine. `pt new`/`pt wizard` scaffold here; `inspection-watch` lives here | ignored by this repository, tracked by its own |
+| `sites/<slug>/` | **real site checkouts inside the engine tree.** `pt new`/`pt wizard` scaffold an *engine-local* site here: no `.git`, no `ENGINE.lock`, and this repository ignores `sites/`, so nothing in it is versioned until it is vendored. `tools/papertrail-vendor.py --dest sites/<slug>` turns one into its own git repository carrying a pinned copy of the engine — `inspection-watch` is that, and lives here | ignored by this repository, tracked by its own once vendored |
 | `corpus/articles.sqlite`, `.locks/`, `.state/` | engine-checkout runtime state (the fetch corpus is shared by every site run from this checkout) | never tracked |
 
 Two repository-level facts about that layout, because both are easy to get wrong:
