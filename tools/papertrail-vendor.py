@@ -540,6 +540,8 @@ def revendor(args, dest, prev):
         while len(d) > len(dest) and any(
                 os.path.relpath(d, dest).replace(os.sep, "/").startswith(pfx)
                 for pfx in TAKE_BACK_PREFIXES):
+            if not os.path.isdir(d):
+                break          # already pruned by an earlier file in the same directory
             if os.listdir(d):
                 break
             os.rmdir(d)

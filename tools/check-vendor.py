@@ -355,6 +355,12 @@ def main():
             # rule then correctly says "this is not what the tool placed" — which once made a check of the
             # take-back rule fail on line endings instead of on the rule.
             io.open(planted, "wb").write(raw)
+            # A second file in the same directory, because the first version of the pruning loop walked one
+            # path per removed file and walked into a directory the previous step had already deleted:
+            # FileNotFoundError, after the pin had been written, on a site holding five files there.
+            planted2 = os.path.join(site, "examples", "inspection-watch", "site.json")
+            io.open(planted2, "wb").write(git_show(t_new, "examples/inspection-watch/site.json", src)
+                                          or b"{}" + bytes([10]))
             mine = os.path.join(site, "examples", "mine", "notes.md")
             os.makedirs(os.path.dirname(mine), exist_ok=True)
             io.open(mine, "wb").write(b"what I wrote about my own fixtures, in my own words" + bytes([10]))
@@ -362,7 +368,7 @@ def main():
                        "--engine", src, "--tag", t_new])
             bout = bump.stdout + bump.stderr
             ok("a copy an older pin placed under a path the engine keeps for itself is taken back",
-               not os.path.exists(planted),
+               not os.path.exists(planted) and not os.path.exists(planted2),
                next((l.strip()[:170] for l in bout.splitlines() if "byte-identical" in l),
                     "the tool said nothing about taking it back"))
             ok("and it is not the engine's AGENTS.md note that gets printed for it, unless AGENTS.md was taken back",
