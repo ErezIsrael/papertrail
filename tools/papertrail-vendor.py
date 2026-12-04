@@ -73,20 +73,27 @@ def is_engine(dirpath):
             and os.path.isdir(os.path.join(dirpath, "functions")))
 
 
-def engine_checkout(start, named=None):
-    """The engine checkout a given directory should take engine files from, and how it was found.
+def engine_candidates(start, named=None):
+    """Every engine checkout the discovery rule would consider, in the order it prefers them.
 
     Two layouts exist and both have to work without the operator typing a path: a site repository beside
     the engine (`projects/peace-paths` next to `projects/papertrail`), and a site *inside* the engine
-    checkout (`sites/<slug>` under it — which is where `pt new` puts a site, and where the example site
+    checkout (`sites/<slug>` under it - which is where `pt new` puts a site, and where the example site
     lives). Walking up from the site finds the second; the sibling lookup finds the first. A directory
-    that is itself the engine is answered by the engine.
+    that is itself the engine is answered by the engine - and a directory carrying `ENGINE.lock` is a
+    pinned copy, not an engine, so a site never answers for itself.
+
+    This is a list rather than a `return` inside the lookup because a failure has to be able to name the
+    *other* checkout the operator probably meant: a tag that does not exist where it was looked for is
+    usually a tag that exists one directory over.
     """
     if named:
-        return os.path.abspath(named), "$PT_ENGINE_CHECKOUT / --engine"
-    if is_engine(start):
-        return os.path.abspath(start), "this checkout, which authors the engine"
-    seen, cur = set(), os.path.abspath(start)
+        return [(os.path.abspath(named), "$PT_ENGINE_CHECKOUT / --engine")]
+    s = os.path.abspath(start)
+    out = []
+    if is_engine(s):
+        out.append((s, "this checkout, which authors the engine"))
+    seen, cur = set(), s
     while True:
         parent = os.path.dirname(cur)
         if parent == cur:
@@ -96,11 +103,18 @@ def engine_checkout(start, named=None):
             continue
         seen.add(cur)
         if is_engine(cur):
-            return cur, f"the engine checkout this site lives inside ({os.path.relpath(cur, os.path.abspath(start))} up)"
-    sibling = os.path.join(os.path.dirname(os.path.abspath(start)), "papertrail")
+            out.append((cur, f"the engine checkout this site lives inside ({os.path.relpath(cur, s)} up)"))
+            break
+    sibling = os.path.join(os.path.dirname(s), "papertrail")
     if is_engine(sibling):
-        return sibling, "a papertrail checkout beside this one"
-    return None, None
+        out.append((sibling, "a papertrail checkout beside this one"))
+    return out
+
+
+def engine_checkout(start, named=None):
+    """The one this rule prefers: the first candidate, or (None, None) when there is none."""
+    cands = engine_candidates(start, named)
+    return cands[0] if cands else (None, None)
 
 
 def export_to_temp():
@@ -144,8 +158,21 @@ def engine_tree(args):
     # engine change this file?) was answered from the wrong pair of trees.
     head = run(["git", "rev-parse", "--verify", f"{ref}^{{commit}}"], cwd=src)
     if head.returncode != 0:
+        # Measured on the deployment, bumping it from a copy of this tool older than the discovery rule:
+        # "v0.9.26 does not resolve to a commit in <the site>" told me the pin was wrong somewhere, but not
+        # that the tag lives in the repository one directory over. A dead end that names the way out is a
+        # different tool than a dead end.
+        near = (run(["git", "tag", "--sort=-v:refname"], cwd=src).stdout or "").split()[:6]
+        hint = "\n   tags this checkout carries: " + (", ".join(near) if near else "none")
+        for cand, whence in engine_candidates(ROOT):
+            if os.path.abspath(cand) == os.path.abspath(src):
+                continue
+            if run(["git", "rev-parse", "--verify", f"{ref}^{{commit}}"], cwd=cand).returncode == 0:
+                hint += (f"\n   {ref} is a tag in {cand} ({whence}) - name it for this run:\n"
+                         f'     --engine "{cand}"')
+                break
         sys.exit(f"❌ {ref} does not resolve to a commit in {src}: the pin would record something other "
-                 "than the tree it copied")
+                 "than the tree it copied" + hint)
     remote = run(["git", "remote", "get-url", "origin"], cwd=src)
     out = os.path.join(tempfile.mkdtemp(prefix="papertrail-vendor-"))
     r = run(["git", "archive", "--format=tar", ref], cwd=src, binary=True)
