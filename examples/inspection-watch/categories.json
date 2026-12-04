@@ -1,0 +1,111 @@
+[
+ {
+  "id": "iaea-inspection-dispute",
+  "name": {
+   "en": "IAEA Inspection Access Dispute"
+  },
+  "description": {
+   "en": "The ongoing standoff between the IAEA and Iran regarding access to nuclear sites, specifically focusing on Iran's precondition that the agency must condemn recent military strikes before inspections can resume."
+  },
+  "icon": "📌",
+  "keywords": [
+   "iaea",
+   "inspections",
+   "access",
+   "condemn",
+   "strikes",
+   "attacks",
+   "resume",
+   "demand",
+   "refuse",
+   "bombed"
+  ],
+  "phases": [
+   "{'id': 'status-quo', 'name': 'Status Quo', 'description': 'IAEA requests standard access; Iran refuses without prior political concessions.'}",
+   "{'id': 'precondition-debate', 'name': 'Precondition Debate', 'description': 'Public and diplomatic arguments over whether condemning attacks is a valid precondition for inspections.'}",
+   "{'id': 'diplomatic-pressure', 'name': 'Diplomatic Pressure', 'description': 'Western nations press Iran at the IAEA to allow inspectors back into facilities.'}",
+   "{'id': 'stalemate-or-breakthrough', 'name': 'Stalemate or Breakthrough', 'description': 'Either a deadlock persists with no inspections, or an agreement is reached allowing access.'}"
+  ]
+ },
+ {
+  "id": "military-strikes-nuclear-sites",
+  "name": {
+   "en": "Military Strikes on Nuclear Infrastructure"
+  },
+  "description": {
+   "en": "Tracking the aftermath and political fallout of US-Israeli military strikes against Iranian nuclear facilities, including damage assessment and international reaction."
+  },
+  "icon": "📌",
+  "keywords": [
+   "us-israeli",
+   "attacks",
+   "strikes",
+   "bombed",
+   "military",
+   "infrastructure",
+   "sites",
+   "hostilities",
+   "war"
+  ],
+  "phases": [
+   "{'id': 'strike-execution', 'name': 'Strike Execution', 'description': 'Military actions are carried out against nuclear sites.'}",
+   "{'id': 'damage-assessment', 'name': 'Damage Assessment', 'description': 'Reports emerge on the extent of damage to underground and surface facilities.'}",
+   "{'id': 'international-condemnation', 'name': 'International Condemnation', 'description': 'Global powers debate whether to condemn the strikes as violations of sovereignty or necessary defense.'}",
+   "{'id': 'post-conflict-normalization', 'name': 'Post-Conflict Normalization', 'description': 'Efforts to stabilize the region and determine if hostilities have officially ended.'}"
+  ]
+ },
+ {
+  "id": "iran-nuclear-program-response",
+  "name": {
+   "en": "Iran's Nuclear Program Response"
+  },
+  "description": {
+   "en": "Monitoring Iran's official statements and actions regarding its nuclear program, including threats to advance enrichment or defend underground facilities in response to external pressure."
+  },
+  "icon": "📌",
+  "keywords": [
+   "iran",
+   "nuclear program",
+   "advance",
+   "underground",
+   "facilities",
+   "defend",
+   "secrecy",
+   "eslami",
+   "sovereignty"
+  ],
+  "phases": [
+   "{'id': 'official-denial', 'name': 'Official Denial/Defense', 'description': 'Iranian officials defend the legitimacy and secrecy of their nuclear activities.'}",
+   "{'id': 'threat-of-escalation', 'name': 'Threat of Escalation', 'description': 'Iran vows to advance its nuclear program or expand capabilities in retaliation for pressure.'}",
+   "{'id': 'implementation', 'name': 'Implementation', 'description': 'Actual steps are taken to increase enrichment levels or construct new facilities.'}",
+   "{'id': 'verification-challenge', 'name': 'Verification Challenge', 'description': \"The international community struggles to verify the extent of Iran's advancements due to lack of access.\"}"
+  ]
+ },
+ {
+  "id": "global-diplomatic-reactions",
+  "name": {
+   "en": "Global Diplomatic Reactions"
+  },
+  "description": {
+   "en": "Tracking statements and positions from major powers (US, Russia, China, EU) and international bodies regarding the Iran nuclear crisis and inspection rights."
+  },
+  "icon": "📌",
+  "keywords": [
+   "west",
+   "russia",
+   "china",
+   "us",
+   "presses",
+   "calls on",
+   "diplomatic",
+   "un",
+   "watchdog"
+  ],
+  "phases": [
+   "{'id': 'initial-statements', 'name': 'Initial Statements', 'description': 'Major powers issue immediate reactions to the strikes and inspection disputes.'}",
+   "{'id': 'coalition-building', 'name': 'Coalition Building', 'description': 'Nations align into blocs (e.g., West vs. Russia/China/Iran) supporting different narratives.'}",
+   "{'id': 'negotiation-attempts', 'name': 'Negotiation Attempts', 'description': 'Diplomatic channels attempt to broker a compromise on inspections and security guarantees.'}",
+   "{'id': 'policy-shift', 'name': 'Policy Shift', 'description': 'A change in official stance or policy by key actors based on the evolving situation.'}"
+  ]
+ }
+]

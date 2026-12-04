@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "slug": "inspection-watch",
+  "name": {
+    "en": "Inspection Watch"
+  },
+  "tagline": {
+    "en": "what actually changed on inspections and verification of Iran's nuclear programme"
+  },
+  "description": {
+    "en": "inspections and verification of Iran's nuclear programme"
+  },
+  "base_url": "",
+  "languages": [
+    "en"
+  ],
+  "default_language": "en",
+  "issues_url": "",
+  "contact_email": "owner@example.org"
+}

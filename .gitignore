@@ -61,6 +61,13 @@ source-profiles.json
 prompts.json
 wrangler.toml
 
+# `examples/<slug>/` is the one place where those filenames ARE source: the editorial recipe of a real site,
+# kept so a stranger can see what a site consists of. Without these un-ignores `git add examples/` silently
+# adds nothing, and a commit can then describe four files while tracking only its README.
+!examples/**/*.json
+!examples/**/*.md
+!examples/**/*.txt
+
 # Working copies of that config on the operator's machine
 local-config/
 
