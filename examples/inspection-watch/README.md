@@ -3,8 +3,13 @@
 This directory is **not a runnable tree**. It is the small editorial core of a real second site built from
 this engine, kept here so that a person cloning `papertrail` can see what a site of this engine actually
 consists of before they make one. The working copy — with its pinned engine copy, its own checks and its own
-runtime state — lives at `../sites/inspection-watch/`, and that directory is its **own git repository** (the
+runtime state — lives at `../sites/inspection-watch/`, and that directory is its **own Git repository** (the
 outer repository ignores it: two repositories cannot track the same files).
+
+It is also **the engine's own directory**: the vendoring tool never copies it into a site. Pins up to v0.9.30
+did copy it, which put a second site's feeds, trackers and prompts inside Peace Paths — where that site's own
+ignore rules hid three of the five files from git. `ENGINE_ONLY_PREFIXES` in `tools/papertrail-vendor.py` is
+the rule now, and a bump takes back what the older pins left behind.
 
 A site is four things and nothing else:
 

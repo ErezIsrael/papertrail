@@ -14,7 +14,7 @@ treats these files as read-only and gets the engine to that site by bumping a pi
 | `ai-analyze-prod.py`, `pt.py`, `functions/`, `app/` (template with `{{markers}}`), `tools/` | the engine, authored here | this repository |
 | `CONTRACT.md`, `CONFIG.md`, `docs/invariants.md`, `README.md`, `START-HERE.md` | engine prose, authored here | this repository |
 | `*.example.json`, `site.example.json` | the mocks a fresh clone runs the battery against | this repository |
-| `examples/<slug>/` | the editorial recipe of a real site — its `site.json`, `categories.json`, `rss-feeds.json`, `prompts.json` — so a stranger can see what a site consists of | this repository |
+| `examples/<slug>/` | the editorial recipe of a real site — its `site.json`, `categories.json`, `rss-feeds.json`, `prompts.json` — so a stranger can see what a site consists of. **The engine's own: it is never vendored into a site**, and a bump takes back what pins up to v0.9.30 left there | this repository |
 | `sites/<slug>/` | **real site checkouts inside the engine tree**, each its own git repository carrying a pinned copy of the engine. `pt new`/`pt wizard` scaffold here; `inspection-watch` lives here | ignored by this repository, tracked by its own |
 | `corpus/articles.sqlite`, `.locks/`, `.state/` | engine-checkout runtime state (the fetch corpus is shared by every site run from this checkout) | never tracked |
 
@@ -87,7 +87,9 @@ rule exists now because the alternative is a silently empty engine file.
 - A site's identity is `site.json` **in the site repo**; the published payload carries `meta` so the
   Functions and the frontend can read who the site is and where it lives.
 - `examples/` is the one place a real site's editorial files are shown, and they are shown as a recipe: no
-  runtime state, no pinned copies, no secrets.
+  runtime state, no pinned copies, no secrets. It is also `ENGINE_ONLY_PREFIXES` in the vendoring tool:
+  documentation about *one* site must not land inside *another* site, where that site's own ignore rules
+  would hide most of it from git.
 
 ## Read before changing behaviour
 
