@@ -1,74 +1,123 @@
 # papertrail — the engine
 
-This directory is the **engine**: a general tool that reads feeds about a subject, asks a local model
-what matters, and builds and publishes a site that says so. It is not a site. Nothing in this tree
-describes one subject, one operator's sources, or one deployment's infrastructure.
+This directory is the **engine**: a general tool that reads feeds about a subject, asks a local model what
+matters, and builds and publishes a site that says so. It is not a site. Nothing in this tree describes one
+subject, one operator's sources, one model name, or one deployment's infrastructure.
 
-Pi project root for engine work. Site deployments live in other projects:
+This is also its own pi project. Open engine work in this folder; a session opened in a site checkout
+treats these files as read-only and gets the engine to that site by bumping a pin.
 
-| project | what it is | engine |
+## The layout, and who owns what
+
+| path | what it is | tracked by |
 |---|---|---|
-| `projects/peace-paths` | the live deployment: Peace Paths (Middle East peace initiatives, Hebrew/English/Arabic) | pinned copy, `ENGINE.lock` |
-| `projects/inspection-watch` | a second site built from the engine (nuclear-inspection tracking, English) | pinned copy, `ENGINE.lock` |
+| `ai-analyze-prod.py`, `pt.py`, `functions/`, `app/` (template with `{{markers}}`), `tools/` | the engine, authored here | this repository |
+| `CONTRACT.md`, `CONFIG.md`, `docs/invariants.md`, `README.md`, `START-HERE.md` | engine prose, authored here | this repository |
+| `*.example.json`, `site.example.json` | the mocks a fresh clone runs the battery against | this repository |
+| `examples/<slug>/` | the editorial recipe of a real site — its `site.json`, `categories.json`, `rss-feeds.json`, `prompts.json` — so a stranger can see what a site consists of | this repository |
+| `sites/<slug>/` | **real site checkouts inside the engine tree**, each its own git repository carrying a pinned copy of the engine. `pt new`/`pt wizard` scaffold here; `inspection-watch` lives here | ignored by this repository, tracked by its own |
+| `corpus/articles.sqlite`, `.locks/`, `.state/` | engine-checkout runtime state (the fetch corpus is shared by every site run from this checkout) | never tracked |
+
+Two repository-level facts about that layout, because both are easy to get wrong:
+
+- The outer repository **ignores `sites/`**. Two git repositories cannot track the same files; a nested site
+  is a repository, and its engine copy is committed *there*, not here.
+- A directory carrying `ENGINE.lock` is a **pinned copy, not the engine**. `is_engine()` says so, and that
+  is what stops a site from answering engine questions about itself — the mistake that once made a bump
+  resolve an engine tag against the site's own history and fail with "v0.9.26 does not resolve to a commit
+  in `<the site>`".
 
 ## The one rule
 
-**Engine code is edited here, in a site checkout never.** A site repository receives the engine as a
-pinned copy at a tag, and updates by bumping that pin:
+**Engine code is edited here, in a site checkout never.** A site receives the engine as a copy pinned at a
+tag and updates by bumping that pin:
 
 ```bash
-python -X utf8 "<site checkout>/tools/papertrail-vendor.py" \
-    --dest "<site checkout>" --revendor \
-    --engine "C:/Users/Erez/.pi/agent/projects/papertrail" --tag v0.9.9
+cd "<site checkout>"
+python -X utf8 tools/papertrail-vendor.py --dest . --revendor --tag vX.Y.Z   # engine found automatically
+python -X utf8 tools/run-checks.py                                          # then commit ENGINE.lock
 ```
 
-`--revendor` asks whose change each file is: engine-only changes land, files the site edited are left
-alone, and a site's own `.gitignore` is never touched. The tool that makes the pin is itself checked —
-`tools/check-vendor.py` runs the whole lifecycle against real tags.
+The engine is found without being named, in both layouts: walking up from a site inside this checkout
+(`sites/<slug>`), or the `papertrail` checkout beside a site that stands beside us (`peace-paths`). Name
+`--engine <path>` (or `PT_ENGINE_CHECKOUT`) only when the engine is elsewhere. One exception: a site whose
+pinned copy predates **v0.9.24** cannot walk up, so its first bump to a newer tag needs `--engine` once.
+A bump that cannot find its tag now prints the tags it does have, and names the checkout where the wanted
+one lives.
 
-A site repo never fetches the engine at run time. The version it runs is the version it committed.
+`--revendor` asks whose change each file is: engine-only changes land; files both sides changed are left
+with a `.new` beside them; files only the site changed are left alone; `app/`, `README.md`, `.gitignore`
+and `AGENTS.md` belong to the site and are never overwritten, and a file is removed from a site only if it
+is on the named take-back list. A site repo never fetches the engine at run time: the version it runs is
+the version it committed, and `tools/check-pin.py` proves that sentence against the bytes on disk (it also
+descends into nested sites, so one run answers for both layouts).
+
+Engine **instructions** are not code: this `AGENTS.md` is never vendored into a site, and a site's own
+`AGENTS.md` is its own to write. Engine **prose** (`README.md`, `CONTRACT.md`, `docs/invariants.md`) is
+authored here too — the export tool refuses to copy it out of a pinned site, because a site's copy is a
+rendering of ours, not a source.
 
 ## Release flow
 
-1. Change the engine here. Bump `SCRIPT_VERSION` in `ai-analyze-prod.py` with a suffix that says what
-   the release fixes (`3.14.6-an-endpoint-claim-is-not-a-site-lock`).
-2. `python -X utf8 tools/run-checks.py` here. A clone of this tree has no site config, so the battery
-   must pass against the `.example` mocks and say loudly which checks skipped and why.
+1. Change the engine here. Bump `SCRIPT_VERSION` in `ai-analyze-prod.py` with a suffix that says what the
+   release fixes (`3.14.7-a-long-stage-still-beats`).
+2. `python -X utf8 tools/run-checks.py` **here**. A clone of this tree has no site config, so the battery
+   must pass against the `.example` mocks and must say loudly which checks skipped and why.
 3. `git tag -a vX.Y.Z`, push `main` and the tag.
-4. Re-vendor each site, run its battery, commit the pin bump in that site.
-5. The deployment pushes to GitHub; Cloudflare and the update server follow that push.
+4. Re-vendor every site, run that site's battery, commit the pin bump in that site. The two sites today are
+   `sites/inspection-watch` (nested, local only) and `../peace-paths` (live, pushes to GitHub, and the
+   update server pulls it).
+5. Batteries for different trees may run at the same moment — they do, routinely. Scratch is per process
+   (`mkdtemp`, or a pid in the filename), so one machine's two runs cannot delete each other's fixtures.
+
+## Writing to a file in this tree
+
+Patch scripts here build the whole new text first, write it to `<file>.patched-tmp`, re-read it, and only
+then `os.replace` — and print the line count before and after. One that opened its target for writing
+before the text existed truncated `tools/papertrail-vendor.py` to zero bytes; git had it back, but the
+rule exists now because the alternative is a silently empty engine file.
 
 ## What belongs here, and what does not
 
-- **Here:** the pipeline, `pt.py`, the Pages Functions, the default frontend template with
-  `{{markers}}`, example mocks (`*.example.json`), the checks, `CONTRACT.md`, `docs/invariants.md`.
-- **Never here:** a subject's feeds, categories, keywords, vocabulary bans, prompts with editorial
-  policy, model names, KV namespace ids, LAN addresses, a site's brand or fonts, runtime state
+- **Here:** the pipeline, `pt.py`, the Pages Functions, the frontend template with `{{markers}}`, the
+  example mocks, the checks, the contract and the invariants.
+- **Never here:** a subject's feeds, categories, keywords, vocabulary bans, prompts carrying editorial
+  policy, model names, KV namespace ids, LAN addresses, a site's brand or fonts, and runtime state
   (`app/data.json`, `.state/`, `corpus/`, `staging/`, `.locks/`).
-- A site's identity is `site.json` **in the site repo**; the payload carries `meta` so the Functions and
-  the frontend can read who the site is and where it lives.
+- A site's identity is `site.json` **in the site repo**; the published payload carries `meta` so the
+  Functions and the frontend can read who the site is and where it lives.
+- `examples/` is the one place a real site's editorial files are shown, and they are shown as a recipe: no
+  runtime state, no pinned copies, no secrets.
 
 ## Read before changing behaviour
 
-- `CONTRACT.md` — what a site feeds the engine and what the engine publishes. Protocol fields listed
-  there are not renames to make casually; measure the live effect first.
-- `docs/invariants.md` — rules the engine already keeps, each with the measurement that produced it and
-  the check that enforces it. If you change one, change its entry in the same commit.
+- `CONTRACT.md` — what a site feeds the engine and what the engine publishes. Fields listed there are not
+  renames to make casually; measure the live effect first (the `X-Papertrail-Data` / `X-Peace-Paths-Data`
+  pair is the current example of shipping a rename as two headers).
+- `docs/invariants.md` — the rules the engine already keeps, each with the measurement that produced it and
+  the check that enforces it. Change one, change its entry in the same commit.
 - `CONFIG.md` — every knob, which file holds it, what it moves.
+- `examples/inspection-watch/README.md` — how a second site was actually built, in order, and what had to be
+  edited by hand afterwards.
 
 ## Checks
 
-No CI. The battery is `tools/run-checks.py`; run it in this tree (mocks), in the deployment, and in
-`inspection-watch`. Windows: use `python -X utf8` for anything that prints `⚠` or `❌`.
-`test-functions` needs `node`; on a machine without it the battery skips it and says which binary is
-missing — that skip is not a pass.
+No CI. The battery is `tools/run-checks.py`: run it here (mocks), in `sites/inspection-watch`, and in
+`../peace-paths`. Windows: `python -X utf8` for anything printing `⚠` or `❌`. `test-functions` needs
+`node`; where `node` is missing the battery skips and names the binary — a skip is not a pass. A check
+states what it read (deployment config, mocks, or a fixture), points its engine children at a scratch site
+through `PT_SITE_DIR` so it cannot write a live site's run report, lock, state or corpus, and a probe that
+asks whether a process is alive excludes itself. `check-admin` and `check-export` are a deployment's own
+tooling: the engine battery lists them as absent rather than failing them.
 
-Every check states what it read: deployment config, example mocks, or a fixture. A check points its
-engine children at a scratch site (`PT_SITE_DIR`) so it cannot write a live site's run report, lock,
-state or corpus; and a probe that asks whether a process is running excludes itself.
+## Naming and publishing
 
-## Naming
+Engine and CLI: `papertrail`, `pt`. A site's name is its own (`Peace Paths` stays `Peace Paths`). PyPI/npm
+names are taken by the hosted-syslog product; if packaging ever happens use `papertrail-tracker` /
+`papertrail-kit` / `papertrail-core` / `papertrail-engine`.
 
-Engine and CLI: `papertrail`, `pt`. A site's name is its own (`Peace Paths` stays `Peace Paths`).
-PyPI/npm names are taken by the hosted-syslog product; use `papertrail-tracker` / `papertrail-kit` /
-`papertrail-core` / `papertrail-engine` if packaging ever happens.
+Deploys stay git-integrated. `papertrail.pages.dev` is already someone else's Pages project, so a new site
+published from this engine is `papertrail-<slug>.pages.dev` or a custom domain — and a Pages project that
+starts git-integrated can never become Direct Upload. The example site is unpublished on purpose: publishing
+one needs its own GitHub repository, its own KV namespace (keys are not namespaced by site), a Pages project,
+and a decision about how `pt build`'s rendered tree reaches a git-integrated build.

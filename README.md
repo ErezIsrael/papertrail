@@ -57,6 +57,27 @@ The seam between engine and site — config in, payload out, who deploys — is
 [CONTRACT.md](CONTRACT.md). The rules the engine will not trade away, each with the measurement that
 taught us, are [docs/invariants.md](docs/invariants.md).
 
+## Where a site lives, and the example you should read first
+
+A site carries a **pinned copy** of this engine at a tag, and there are two ways to stand the trees up. Both
+work without anyone typing a path:
+
+```
+projects/papertrail                          projects/papertrail
+projects/peace-paths   ◄─ a site, beside     sites/inspection-watch  ◄─ a site inside, its own git repo
+```
+
+A site **inside** the engine checkout is where `pt new` and `pt wizard` put a site, and where the worked
+example lives. A site **beside** it is how the live deployment is stood up. What makes both work with no
+flag is one distinction: a directory carrying `ENGINE.lock` is a pinned copy and never answers for its own
+engine. The outer repository ignores `sites/`, because a nested site is a repository of its own and two
+repositories cannot track the same files.
+
+Read [`examples/inspection-watch/README.md`](examples/inspection-watch/README.md) before building yours: it
+is that site's editorial files (`site.json`, `categories.json`, `rss-feeds.json`, `prompts.json`) plus the
+order the site was built in, what had to be edited by hand afterwards, and what is deliberately missing
+because publishing it was never decided. The working tree is at `sites/inspection-watch/`.
+
 ## Reader-visible behaviour you can turn
 
 `site.json → tuning` holds 22 knobs with documented ranges — the archive's similarity thresholds,
