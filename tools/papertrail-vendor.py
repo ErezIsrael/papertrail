@@ -59,9 +59,48 @@ def run(argv, cwd=None, capture=True, binary=False):
 
 
 def is_engine(dirpath):
+    """A tree that authors the engine, as distinct from a site that holds a copy of it.
+
+    A pinned site carries the same three files as the engine — the pipeline, `pt.py`, the Functions — so
+    shape alone cannot tell them apart, and getting this wrong makes a site overwrite itself from its own
+    copy. The discriminator is the pin: a tree with `ENGINE.lock` has declared that its engine is a copy
+    taken from somewhere else.
+    """
+    if os.path.exists(os.path.join(dirpath, "ENGINE.lock")):
+        return False
     return (os.path.exists(os.path.join(dirpath, "ai-analyze-prod.py"))
             and os.path.exists(os.path.join(dirpath, "pt.py"))
             and os.path.isdir(os.path.join(dirpath, "functions")))
+
+
+def engine_checkout(start, named=None):
+    """The engine checkout a given directory should take engine files from, and how it was found.
+
+    Two layouts exist and both have to work without the operator typing a path: a site repository beside
+    the engine (`projects/peace-paths` next to `projects/papertrail`), and a site *inside* the engine
+    checkout (`sites/<slug>` under it — which is where `pt new` puts a site, and where the example site
+    lives). Walking up from the site finds the second; the sibling lookup finds the first. A directory
+    that is itself the engine is answered by the engine.
+    """
+    if named:
+        return os.path.abspath(named), "$PT_ENGINE_CHECKOUT / --engine"
+    if is_engine(start):
+        return os.path.abspath(start), "this checkout, which authors the engine"
+    seen, cur = set(), os.path.abspath(start)
+    while True:
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            break
+        cur = parent
+        if cur in seen:
+            continue
+        seen.add(cur)
+        if is_engine(cur):
+            return cur, f"the engine checkout this site lives inside ({os.path.relpath(cur, os.path.abspath(start))} up)"
+    sibling = os.path.join(os.path.dirname(os.path.abspath(start)), "papertrail")
+    if is_engine(sibling):
+        return sibling, "a papertrail checkout beside this one"
+    return None, None
 
 
 def export_to_temp():
@@ -80,7 +119,7 @@ def export_to_temp():
 
 def engine_tree(args):
     """Where the engine files come from, and what version they are."""
-    src = args.engine or (ROOT if is_engine(ROOT) else None)
+    src, _whence = engine_checkout(ROOT, args.engine)
     if src is None:
         tmp, _ = export_to_temp()
         return tmp, "the tree exported from this checkout, at its current contents"
@@ -329,7 +368,7 @@ def revendor(args, dest, prev):
     is exactly the file it will notice missing.
     """
     tree, pin = engine_tree(args)
-    src = os.path.abspath(args.engine) if args.engine else None
+    src = os.path.abspath(args.engine) if args.engine else (engine_checkout(ROOT)[0] or None)
     old_ref = prev.get("commit") or prev.get("tag")
     old = _tree_at(src, old_ref, "oldpin")
     if old is None:
@@ -690,7 +729,7 @@ def adopt(args, dest):
               '`cmd //c del "\\\\.\\<absolute path>"`.')
     unread, keys = report_unread(dest, pin["tag"], os.path.join(dest, ".env"))
     sh_p = os.path.join(dest, "START-HERE.md")
-    src_of_engine = args.engine or (ROOT if is_engine(ROOT) else None)
+    src_of_engine = engine_checkout(ROOT, args.engine)[0]
     if not os.path.exists(sh_p):
         # Generated from the site's own site.json, the same way a pin bump regenerates it. Using the
         # directory name instead would write a page about a site called "peace-paths" with base_url
@@ -750,7 +789,7 @@ def main():
         revendor(args, dest, prev)
         now = json.load(io.open(os.path.join(dest, "ENGINE.lock"), encoding="utf-8"))
         report_unread(dest, now["tag"])
-        src = args.engine or (ROOT if is_engine(ROOT) else None)
+        src = engine_checkout(ROOT, args.engine)[0]
         print("  " + refresh_start_here(dest, now["tag"], prev.get("tag") or prev.get("commit") or "",
                                        os.path.abspath(src) if src else None,
                                        prev.get("commit") or prev.get("tag")))
