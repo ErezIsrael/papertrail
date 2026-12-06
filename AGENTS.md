@@ -94,7 +94,14 @@ statement true when this tree's layout changes.
 3. `git tag -a vX.Y.Z`, push `main` and the tag.
 4. Re-vendor every site, run that site's battery, commit the pin bump in that site. The two sites today are
    `sites/inspection-watch` (nested, local only) and `../peace-paths` (live, pushes to GitHub, and the
-   update server pulls it).
+   update server deploys it).
+4b. **A pin bump is not a deployment until the deployment ref exists.** Each site carries `DEPLOY_REF` (the
+    vendor tool writes it beside `ENGINE.lock`) naming a tag like `deploy/v0.9.35`; the update machine checks
+    that tag out rather than following a branch, and `tools/check-pin.py` fails the site while the tag is
+    missing, unpushed, or points at a commit with a different pin. So the last step of a bump in a site with a
+    remote is `git tag "$(cat DEPLOY_REF)" && git push origin "$(cat DEPLOY_REF)"`. The reason is measured, not
+    theoretical: the deployment repository ran a day behind the pin its own working tree recorded, because the
+    bump was committed locally and never pushed, and both batteries were green — each reading its own tree.
 5. Batteries for different trees may run at the same moment — they do, routinely. Scratch is per process
    (`mkdtemp`, or a pid in the filename), so one machine's two runs cannot delete each other's fixtures.
 
