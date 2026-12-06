@@ -131,3 +131,5 @@ temp/
 
 # Pipeline runtime state between runs (translation cache, seen articles)
 .state/
+.scratch/
+_scratch/
