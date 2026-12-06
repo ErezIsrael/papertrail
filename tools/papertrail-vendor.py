@@ -621,6 +621,13 @@ def revendor(args, dest, prev):
           "branch tip:")
     print(f"    git tag {read_deploy_ref(dest) or deploy_ref_name(pin['tag'])} && "
           f"git push origin {read_deploy_ref(dest) or deploy_ref_name(pin['tag'])}")
+    # A bump is performed by the *previous* copy of this tool, so anything this version adds to what a site
+    # records is missing from the bump that installed it. Measured on 2026-12-06: the v0.9.34 copy made the
+    # v0.9.35 bump and did not know about DEPLOY_REF, so the site's pin existed with no deployment ref until
+    # the same command was run a second time. Saying so beats discovering it in a check's failure.
+    print(f"  note: this bump was performed by the copy of the tool that was pinned before it "
+          f"({prev.get('tag') or 'an unrecorded pin'}). If the new copy records anything the old one did "
+          f"not, run the same --revendor command again — it is a no-op except for what it writes.")
     report_eol()
     return pin
 

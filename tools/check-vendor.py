@@ -403,6 +403,12 @@ def main():
                       or [""])[-1] if os.path.exists(os.path.join(site, "DEPLOY_REF")) else ""
         ok("a bump moves the deployment ref with the pin, so the update machine cannot be left one pin behind while the battery passes",
            dref_now == f"deploy/{t_new}", dref_now or "no DEPLOY_REF in the site")
+        said = re.search(r"pinned before it \((v[0-9.]+|an unrecorded pin)\)", bout)
+        ok("and the bump names the copy of the tool that performed it, because a bump is made by the tool "
+           "that was pinned *before* the bump and cannot know what the new one records",
+           bool(said) and (said.group(1) in (t_old, t_new) or said.group(1) == "an unrecorded pin"),
+           next((l.strip()[:150] for l in bout.splitlines() if "pinned before it" in l),
+                "the bump never said which copy ran"))
         ok("and the bump says again how to make that ref real, because a tag the operator never created is a deployment that never happened",
            f"git tag deploy/{t_new}" in bout, next((l.strip()[:120] for l in bout.splitlines()
                                                if "git tag" in l), "no tag command in the bump report"))
