@@ -422,8 +422,8 @@ def write_deploy_ref(dest, pin):
             f"# created with the pin in ENGINE.lock ({pin['tag']}, {pin['commit'][:9]}).{NL}"
             f"# make the tag exist at the commit that carries this pin, then push it:{NL}"
             f"#   git tag {ref} && git push origin {ref}{NL}"
-            f"# `tools/check-pin.py` refuses while this names a tag that does not exist, is not pushed, or"
-            f"# points at a commit carrying a different pin.{NL}"
+            f"# `tools/check-pin.py` refuses while this names a tag that does not exist, is not pushed,"
+            f" or points at a commit carrying a different pin.{NL}"
             f"{ref}{NL}")
     io.open(p, "w", encoding="utf-8").write(body)
     return ref
