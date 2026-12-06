@@ -58,6 +58,33 @@ Engine **instructions** are not code: this `AGENTS.md` is never vendored into a 
 authored here too — the export tool refuses to copy it out of a pinned site, because a site's copy is a
 rendering of ours, not a source.
 
+## What this project owns
+
+A site repository is about one subject: its page, its data, its wording, its diary. Everything below is
+**this** project's business and a site repo must not carry it, plan it or fix it:
+
+- **The engine** — pipeline, `pt.py`, Functions, template frontend, checks, `*.example.*` configs,
+  `CONTRACT.md`, `CONFIG.md`, `docs/invariants.md`, and the release tags sites pin.
+- **`sites/inspection-watch/` — the worked second site.** It lives in this checkout and is handled here: its
+  pinned engine copy is bumped from here, its battery runs here, and when its content is wrong the fix is made
+  here. It was fixed here on 2026-12-06 for exactly that reason (`categories.json`: 16 tracker stages had been
+  written as the `repr` of a model's stage object instead of labels — a site's editorial file, edited in the
+  project that owns the engine that produced it). Its editorial recipe is mirrored into
+  `examples/inspection-watch/`, and the two are kept in step by hand: the copy is the recipe, this is the site.
+  Whether it ever gets published is decided **here** too, and the answer today is no — see "Naming and
+  publishing".
+- **The roadmap** (`PLAN.md`) and the superseded plans and runbooks (`docs/history/`). A site repository holds
+  a diary (`AUDIT-*.md`), not a roadmap. When a change in a site seems to require a roadmap decision, that is
+  a sign the decision belongs here.
+- **Anything that affects more than one site at once**: the payload contract and its headers
+  (`X-Papertrail-Data`, and the legacy `X-Peace-Paths-Data` kept beside it for deployments that still read the
+  old name), KV key names, the shared fetch corpus, the endpoint queue, translation caching, the fetch
+  user-agent. A site can configure these through `site.json`; it cannot decide them.
+
+The reciprocal rule, stated where a site's agent will read it: `projects/peace-paths/AGENTS.md` says it does
+not handle the engine, other sites, the example site, the roadmap or the engine's release tags. Keep that
+statement true when this tree's layout changes.
+
 ## Release flow
 
 1. Change the engine here. Bump `SCRIPT_VERSION` in `ai-analyze-prod.py` with a suffix that says what the
