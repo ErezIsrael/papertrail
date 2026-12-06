@@ -77,8 +77,8 @@ A site repository is about one subject: its page, its data, its wording, its dia
   a diary (`AUDIT-*.md`), not a roadmap. When a change in a site seems to require a roadmap decision, that is
   a sign the decision belongs here.
 - **Anything that affects more than one site at once**: the payload contract and its headers
-  (`X-Papertrail-Data`, and the legacy `X-Peace-Paths-Data` kept beside it for deployments that still read the
-  old name), KV key names, the shared fetch corpus, the endpoint queue, translation caching, the fetch
+  (`X-Papertrail-Data` is the declared name; the older `X-Peace-Paths-Data` is a per-site switch that the
+  payload carries), KV key names, the shared fetch corpus, the endpoint queue, translation caching, the fetch
   user-agent. A site can configure these through `site.json`; it cannot decide them.
 
 The reciprocal rule, stated where a site's agent will read it: `projects/peace-paths/AGENTS.md` says it does
@@ -148,8 +148,8 @@ rule exists now because the alternative is a silently empty engine file.
 ## Read before changing behaviour
 
 - `CONTRACT.md` — what a site feeds the engine and what the engine publishes. Fields listed there are not
-  renames to make casually; measure the live effect first (the `X-Papertrail-Data` / `X-Peace-Paths-Data`
-  pair is the current example of shipping a rename as two headers).
+  renames to make casually; measure the live effect first. A wire rename ships as a switch the payload
+  carries, never as one side changed at a time.
 - `docs/invariants.md` — the rules the engine already keeps, each with the measurement that produced it and
   the check that enforces it. Change one, change its entry in the same commit.
 - `CONFIG.md` — every knob, which file holds it, what it moves.

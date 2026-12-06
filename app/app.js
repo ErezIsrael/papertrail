@@ -35,14 +35,23 @@ let translations = {};
 // Start both requests the moment the script parses. boot() used to await
 // translations.json *before* asking for data.json, which serialized two
 // round-trips in front of the first contentful paint.
+function servedFromHeader(r) {
+  // Declared name first, grown-up name second, and neither present means this was not answered by a
+  // Function at all (a static deploy tree, a preview server) — which is what 'kv' has always meant here.
+  return r.headers.get('X-Papertrail-Data') || r.headers.get('X-Peace-Paths-Data') || 'kv';
+}
+
 const _translationsReq = fetch('./translations.json')
   .then(r => (r.ok ? r.json() : null)).catch(() => null);
-// The Pages Function adds X-Peace-Paths-Data: kv | snapshot. Only the function knows
-// whether it had to rescue the publish, and the payload cannot say that about itself.
+// The Pages Function adds X-Papertrail-Data: kv | snapshot | none — under the name this engine's
+// contract declares, and under the older name only while this site's payload asks for it. Only the
+// function knows whether it had to rescue the publish, and the payload cannot say that about itself.
+// Read the declared name, then the older one: a frontend cached in a browser is older than the
+// Functions that answer it, and 'kv' guessed from an absent header would hide a rescue.
 const _dataReq = fetch('./data.json').then(async r => {
   if (!r.ok) return null;
   const payload = await r.json();
-  return { payload, servedFrom: r.headers.get('X-Peace-Paths-Data') || 'kv' };
+  return { payload, servedFrom: servedFromHeader(r) };
 }).catch(() => null);
 // The pipeline's run report. A missing report is treated as "no evidence", never as
 // good news — the banner then falls back to the payload's own timestamp.
@@ -1582,7 +1591,7 @@ setInterval(async () => {
     const res = await fetch('./data.json', { cache: 'no-store' });
     if (res.ok) {
       const fresh = await res.json();
-      dataServedFrom = res.headers.get('X-Peace-Paths-Data') || 'kv';
+      dataServedFrom = servedFromHeader(res);
       if (fresh.lastUpdated !== data.lastUpdated) {
         data = fresh;
         applySiteMeta();
