@@ -289,3 +289,58 @@ implied.
   already carries the engine; it refuses if an engine file genuinely differs, because the pin would then
   misdescribe the code beside it. `--take-engine` is the deliberate way through, keeping the site's copy as
   `<file>.site-old`. Enforced: `tools/check-vendor.py`.
+
+
+## Rules that were written in a deployment's instruction file (lifted out on 2026-12-06)
+
+Six rules about how the pipeline judges content were recorded only in the Peace Paths repository's
+`AGENTS.md` — a place a site should not have to keep, and a place the engine's own checks would not
+notice them. They move here, with their measurements intact, and a site receives them as pinned prose.
+Each one is enforced by a check that runs in every site:
+
+- **Event resolution:** similarity is IDF-weighted over title+snippet inside a solution bucket,
+  threshold 0.52, entity-gated, with a headline-subset rule. Judge any change with
+  `python tools/check-clustering.py --fixture tests/fixtures/articles-2026-11-27.json` — it prints
+  the old rule's merge groups next to the new rule's. 0.45 already merges different events that
+  merely share a topic.
+
+- **The classifier must not see a tracker's own recent headlines.** `_make_classifier_prompt(cat_map)`
+  is called without `solution_contexts` in `main()`. Injecting them made a mislabelled bucket recruit
+  more of the same (measured: the Costa Rica/Albanese saga reproduced 8/8). Phase and narrative
+  prompts may still use context.
+
+- **Snippets are prose, never markup.** `_extract_text` unescapes (twice — some feeds double-escape),
+  strips tags and drops URL debris. Google News escapes its anchor markup inside CDATA and BeautifulSoup
+  unescapes it, so `get_text()` handed back a `<a href="https://news.google.com/rss/articles/CBMi…">`
+  blob: 34 of 130 archived rows had that as their snippet, it was the classifier's `[SNIPPET]` for all
+  eight Google News feeds, and it invented fake entities for the resolution entity gate. New rows are
+  clean at ingest; `_fix_event_snippet` repairs memory rows at publish. Do not let a snippet field
+  contain tags or links — the link lives in `link`.
+
+- **A milestone must reference an eligible event.** `milestoneUpdates` items carry
+  `"index"`, the 1-based number in `EVENTS_TEXT`; `_add_milestones` discards anything whose
+  index is missing/zero/negative/non-numeric/out-of-range or points at a `[context]` event.
+  Deduping the timeline needs the same two gates as archive resolution: a title rule for verbatim
+  repeats, plus the paraphrase rule **with an entity gate and a 36 h window** — without entities,
+  "Israel and Kazakhstan signed a double taxation agreement" and "Saudi Arabia and Syria signed a
+  defense cooperation agreement" score 0.63 on words alone; without the window, two separate
+  escalations four days apart merge.
+  Wording-only rules were measured to fail (2.7.1: 0 milestones proposed, 54 legacy day
+  reports untouched). Keep the prompt structure line in `prompts.json` and `_DEFAULT_PROMPTS`
+  in step with the gate, and never index `featured[...]` with a raw user-supplied integer —
+  `featured[-1]` is a silent false accept.
+
+- **Milestone dedupe gates on the number of shared actors.** `MILESTONE_SHARED_ENTITIES = 3` with
+  `MILESTONE_SIM_THRESHOLD = 0.20` and the 36 h window: it folds two proposals of the Gaza
+  stabilisation-force decision (0.269, 4 shared actors) and keeps "Saudi Arabia and Syria signed a
+  defense cooperation agreement" apart from "The Turkish Parliament approved the joint defense pact
+  with Saudi Arabia and Pakistan" (0.204, only saudi/arabia shared). Entities normalise the
+  possessive, or "Israel's" and "Israel" share nothing. Cases live in
+  `tools/check-archive-dedupe.py` → *milestone memory pairs*. Changing either number means running
+  that section.
+
+- **One development, one pick.** `_distinct_key_events` plus the selection prompt's rule that
+  several rows may be the same decision phrased by different outlets: the Gaza tracker's five picks
+  were five outlets' versions of one cabinet decision; the card now shows two, plus two developments
+  it had not shown. `keyEventDupes` counts the folds. Lexical similarity alone cannot do this — the
+  six live phrasings score 0.22-0.51 against each other.
