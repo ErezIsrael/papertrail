@@ -58,6 +58,10 @@ Engine **instructions** are not code: this `AGENTS.md` is never vendored into a 
 authored here too — the export tool refuses to copy it out of a pinned site, because a site's copy is a
 rendering of ours, not a source.
 
+## Read the seam before anything else
+
+`SEAM.md` is the protocol between this engine and the sites that vendor it. **At the start of a session here, read the newest rows of its change log**, and if you are about to change anything in the *Surfaces that must not move silently* table, write a change-log row in the same commit — `tools/check-pin.py` refuses a release that has no row. Each site keeps its own half in its `SEAM-SITE.md`; this repository never answers that file for a site, and `tools/check-pin.py` inside a site refuses one that is stale or unanswered.
+
 ## What this project owns
 
 A site repository is about one subject: its page, its data, its wording, its diary. Everything below is

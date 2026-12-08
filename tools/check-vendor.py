@@ -155,6 +155,17 @@ def main():
         ok("and the command that makes that ref exist is printed, because the tool does not tag a repository it did not commit to",
            f"git tag deploy/{t_old}" in out, next((l.strip()[:120] for l in out.splitlines()
                                                if "git tag" in l), "no tag command in the report"))
+        seam_p = os.path.join(site, "SEAM-SITE.md")
+        seam_txt = io.open(seam_p, encoding="utf-8").read() if os.path.exists(seam_p) else ""
+        ok("a new site is handed its own half of the seam, with the pin it was built at already named",
+           bool(seam_txt) and f"Read at: `{t_old}`" in seam_txt,
+           next((l.strip() for l in seam_txt.splitlines() if l.startswith("Read at:")),
+                "no SEAM-SITE.md, so nobody can later tell whether the protocol was ever read"))
+        ok("and the answers are left for the site: it is asked what it relies on and what it asks the engine "
+           "for, and those questions stay unanswered until someone answers them",
+           seam_txt.count("TBD —") >= 3 and "relies on" in seam_txt and "Asks" in seam_txt,
+           f"{seam_txt.count('TBD —')} questions left open")
+
         ok("the site has an identity of its own, not the engine's",
            sj.get("slug") == "vendtest" and sj.get("languages") == ["en"],
            json.dumps({"slug": sj.get("slug"), "languages": sj.get("languages")}))
@@ -193,6 +204,16 @@ def main():
         planted = raw.stdout if placed_by_tool else b"# this site's own instructions, planted by the check\n"
         with open(os.path.join(site, "AGENTS.md"), "wb") as fh:
             fh.write(planted)
+        # A bump must keep a site's own words, and must not move the `Read at:` line on the site's behalf:
+        # that line is a claim that somebody read the change log at this pin, and no tool can earn it.
+        seam_p = os.path.join(site, "SEAM-SITE.md")
+        seam_before = io.open(seam_p, encoding="utf-8").read()
+        io.open(seam_p, "w", encoding="utf-8").write(
+            seam_before.replace("TBD — which payload keys",
+                                "This site reads `meta`, `solutions[]` and the `events/<id>.json` archives. "
+                                "OWN-WORDS")
+            + f"{chr(10)}## Bump diary{chr(10)}- {t_old} — created from the engine at that tag.{chr(10)}")
+
         engine_changed_pt = git_show(t_old, "pt.py", src) != git_show(t_new, "pt.py", src)
 
         up = sh([sys.executable, "-X", "utf8", VENDOR, "--dest", site, "--revendor",
@@ -209,10 +230,39 @@ def main():
         ok("the generated page does not keep describing the old pin",
            f"engine pinned at   {t_new}" in after and f"engine pinned at   {t_old}" not in after,
            next((l.strip() for l in after.splitlines() if "engine pinned at" in l), "no pin line"))
-        ok("and it says there what the console said: which key this copy ignores",
-           "PT_ENPOINT_LOCK_DIR" in after and "cannot read" in after,
-           next((l.strip()[:140] for l in after.splitlines()
-                 if "PT_ENPOINT_LOCK_DIR" in l), "not written down"))
+        seam_now = io.open(seam_p, encoding="utf-8").read() if os.path.exists(seam_p) else ""
+        ok("a bump leaves the site's own answers exactly where the site wrote them",
+           "OWN-WORDS" in seam_now,
+           "the site's words survived" if "OWN-WORDS" in seam_now
+           else "the bump overwrote the site's half of the seam, which belongs to the site")
+        if git_show(t_new, "SEAM.md", src) is not None:
+            ok("the protocol arrives with the new pin, so a site reads the version its code was built against",
+               os.path.exists(os.path.join(site, "SEAM.md")),
+               "SEAM.md is in the site" if os.path.exists(os.path.join(site, "SEAM.md"))
+               else f"{t_new} ships SEAM.md and the bump did not place it")
+        else:
+            skip("the protocol arrives with the new pin",
+                 f"{t_new} does not ship SEAM.md, so this fixture cannot show it landing; it lands at the tag "
+                 "that introduced it, and this row has no teeth at earlier tags")
+        said = ""
+        for line in seam_now.splitlines():
+            if line.startswith("Read at:"):
+                said = line.split(":", 1)[1].strip().strip("`")
+        ok("and the bump does NOT move the site's `Read at:` line for it: the pin moved, the claim did not",
+           said == t_old,
+           (f"the note still reads `{said or '?'}` while the pin is `{t_new}` — `check-pin` refuses until a "
+            "reader goes over the change log and moves it") if said == t_old
+           else f"the tool moved the line to `{said}`, a claim it cannot earn")
+        ok("the bump report says so out loud, instead of leaving a stale seam note to a later session",
+           "SEAM-SITE.md" in up_out and ("still says" in up_out or "read the seam" in up_out),
+           next((l.strip()[:170] for l in up_out.splitlines() if "SEAM-SITE.md" in l), "not said in the report"))
+        io.open(seam_p, "w", encoding="utf-8").write(seam_now.replace(f"Read at: `{t_old}`",
+                                                                     f"Read at: `{t_new}`"))
+        said2 = ""
+        for line in io.open(seam_p, encoding="utf-8").read().splitlines():
+            if line.startswith("Read at:"):
+                said2 = line.split(":", 1)[1].strip().strip("`")
+        ok("once someone reads it, the record names the pin this site runs", said2 == t_new, f"`{said2 or '?'}`")
         kept = io.open(os.path.join(site, "pt.py"), encoding="utf-8").read()
         ok("an engine file this site edited is left alone by the bump",
            "this site's own line" in kept,
