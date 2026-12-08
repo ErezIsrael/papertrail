@@ -63,6 +63,24 @@ def git_show(ref, path, src):
     return r.stdout if r.returncode == 0 else None
 
 
+# The seam note is prose a person edits; this probe reads each shape through the copy of the tool that the
+# fixture site now carries, so the parser is the one a site would actually use.
+SHAPE_PROBE = [
+    "import importlib.util, io, json, os, sys",
+    "site, tmp = sys.argv[1], sys.argv[2]",
+    "spec = importlib.util.spec_from_file_location('ptv', os.path.join(site, 'tools', 'papertrail-vendor.py'))",
+    "m = importlib.util.module_from_spec(spec)",
+    "sys.modules['ptv'] = m",
+    "spec.loader.exec_module(m)",
+    "d = os.path.join(tmp, 'shape-fixture')",
+    "os.makedirs(d, exist_ok=True)",
+    "out = []",
+    "for line in io.open(os.path.join(tmp, 'shapes.txt'), encoding='utf-8').read().splitlines():",
+    "    io.open(os.path.join(d, 'SEAM-SITE.md'), 'w', encoding='utf-8').write(line + chr(10))",
+    "    out.append(m.read_seam_pin(d))",
+    "io.open(os.path.join(tmp, 'shapes-out.json'), 'w', encoding='utf-8').write(__import__('json').dumps(out))",
+]
+
 def main():
     # Which engine to pin from. This tool is used from a deployment checkout as much as from the engine
     # checkout, and a deployment has no engine version tags of its own — its engine is a copy. So: the
@@ -263,6 +281,30 @@ def main():
             if line.startswith("Read at:"):
                 said2 = line.split(":", 1)[1].strip().strip("`")
         ok("once someone reads it, the record names the pin this site runs", said2 == t_new, f"`{said2 or '?'}`")
+
+        # The seam note is hand-edited prose. A reader that understands one typographic shape turns a person's
+        # formatting into a failed pin check — and the first real note, written `**Read at:** `v0.9.41``, did
+        # exactly that. So the shapes are enumerated and read back through the copy this site now carries.
+        shapes = ["Read at: `%s`" % t_new,
+                  "**Read at:** `%s`" % t_new,
+                  "| **Read at** | `%s` |" % t_new,
+                  "Read at: **`%s`**" % t_new]
+        io.open(os.path.join(tmp, "shapes.txt"), "w", encoding="utf-8").write(chr(10).join(shapes))
+        io.open(os.path.join(tmp, "shape_probe.py"), "w", encoding="utf-8").write(
+            chr(10).join(SHAPE_PROBE))
+        pr = subprocess.run([sys.executable, "-X", "utf8", os.path.join(tmp, "shape_probe.py"),
+                             site, tmp], capture_output=True, text=True,
+                            encoding="utf-8", errors="replace", timeout=240)
+        got = []
+        try:
+            got = json.load(io.open(os.path.join(tmp, "shapes-out.json"), encoding="utf-8"))
+        except Exception:                                            # noqa: BLE001
+            got = []
+        ok("a hand-written seam note is read in every shape prose produces, so a person's formatting cannot "
+           "fail a pin check",
+           got == [t_new] * len(shapes),
+           (str(got) + " " + (pr.stderr or "")[:150]) if got != [t_new] * len(shapes)
+           else f"{len(shapes)} shapes read alike")
         kept = io.open(os.path.join(site, "pt.py"), encoding="utf-8").read()
         ok("an engine file this site edited is left alone by the bump",
            "this site's own line" in kept,

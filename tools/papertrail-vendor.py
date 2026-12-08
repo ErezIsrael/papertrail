@@ -473,14 +473,22 @@ def read_seam_pin(dest):
         return None
     for line in io.open(p, encoding="utf-8", newline=""):
         line = line.strip()
-        if line.startswith(SEAM_READ_AT):
-            # A person edits this file, and the first real one wrote `Read at: **`v0.9.41`**`. Asking for one
-            # typographic shape would refuse a site whose pin was in fact read: the pin is the fact, the
-            # emphasis is decoration.
-            val = line[len(SEAM_READ_AT):].strip()
-            while val[:1] in "*`" and val:
-                val = val.strip("*`").strip()
-            return val
+        # A person edits this file, and prose puts the emphasis wherever it likes. The first real seam note was
+        # written `**Read at:** `v0.9.41`` — marker inside the bold, pin in backticks — and a parser that
+        # demanded a line starting with `Read at:` read that as no answer at all, which would have made
+        # `check-pin` call an answered seam unanswered. Take the label wherever it appears, then the text after
+        # the colon, then strip the decoration: the pin is the fact, the asterisks are not.
+        low = line.lower().replace("*", "").replace("`", "")
+        if "read at" not in low:
+            continue
+        if ":" in line:
+            tail = line.split(":", 1)[1]
+        else:
+            # a markdown table row: | **Read at** | `v0.9.41` |
+            cells = [c for c in line.split("|") if c.strip()]
+            tail = cells[-1] if len(cells) >= 2 else ""
+        val = tail.strip().strip("*").strip().strip("`").strip().strip("*").strip()
+        return val
     return ""
 
 

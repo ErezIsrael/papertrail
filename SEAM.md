@@ -79,6 +79,7 @@ Newest first. A row saying **a site must** is work for the site, and a bump is w
 
 | tag | what changed | a site must |
 |---|---|---|
+| `v0.9.45` | no wire change: the seam note's `Read at` pin is parsed out of prose — bold around the label, backticks around the pin, or a table row | nothing, unless your note is written that way and `check-pin` was calling it unanswered |
 | `v0.9.44` | no wire change: `read_seam_pin` tolerates markdown around the pin in `SEAM-SITE.md`, so `Read at: **`v0.9.41`**` is read as the pin and not as `**v0.9.41**` | nothing, unless your note was written with emphasis and the pin check was calling it a mismatch |
 | `v0.9.43` | no wire change: two offline checks had fixtures pinned to a calendar date the code does not share, so they failed as time passed (`check-archive-dedupe`, `check-wizard`) | nothing; if a check of yours asks *how old*, build its dates from the clock the code reads |
 | `v0.9.42` | **this file exists, and a bump cannot be silent any more.** `SEAM.md` ships with the pin; `papertrail-vendor.py` writes `SEAM-SITE.md` for the site and never rewrites it; `check-pin.py` fails while that file's `Read at:` line names anything other than the pinned tag, or while its questions are still unanswered | fill in your own half: the payload keys and surfaces you rely on, your open asks, your bump diary. Then move the `Read at:` line to the new pin — only a reader can do that |
