@@ -474,7 +474,13 @@ def read_seam_pin(dest):
     for line in io.open(p, encoding="utf-8", newline=""):
         line = line.strip()
         if line.startswith(SEAM_READ_AT):
-            return line[len(SEAM_READ_AT):].strip().strip("`").strip()
+            # A person edits this file, and the first real one wrote `Read at: **`v0.9.41`**`. Asking for one
+            # typographic shape would refuse a site whose pin was in fact read: the pin is the fact, the
+            # emphasis is decoration.
+            val = line[len(SEAM_READ_AT):].strip()
+            while val[:1] in "*`" and val:
+                val = val.strip("*`").strip()
+            return val
     return ""
 
 
