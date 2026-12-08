@@ -79,6 +79,7 @@ Newest first. A row saying **a site must** is work for the site, and a bump is w
 
 | tag | what changed | a site must |
 |---|---|---|
+| `v0.9.43` | no wire change: two offline checks had fixtures pinned to a calendar date the code does not share, so they failed as time passed (`check-archive-dedupe`, `check-wizard`) | nothing; if a check of yours asks *how old*, build its dates from the clock the code reads |
 | `v0.9.42` | **this file exists, and a bump cannot be silent any more.** `SEAM.md` ships with the pin; `papertrail-vendor.py` writes `SEAM-SITE.md` for the site and never rewrites it; `check-pin.py` fails while that file's `Read at:` line names anything other than the pinned tag, or while its questions are still unanswered | fill in your own half: the payload keys and surfaces you rely on, your open asks, your bump diary. Then move the `Read at:` line to the new pin — only a reader can do that |
 | `v0.9.41` | the pipeline's version string moved to `3.15.1` so a run report says which code ran | nothing; check `/health.json` names the version you expect |
 | `v0.9.40` | `X-Peace-Paths-Data` becomes a switch the payload carries (`legacy_data_header`, default off); `pt translations --unlabelled` selects decisions whose rules were never recorded; `pt settings` reports `dataSignal` | read the declared header name in `app/app.js` — `check-pt` now refuses a frontend that reads only the older one. Decide the switch deliberately: a payload predating the tag keeps both names |
