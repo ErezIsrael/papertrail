@@ -336,3 +336,104 @@ Not intentions — numbers that made a planned item wrong, recorded so nobody re
   for ten minutes on the update server. `--status` now answers gone / stale-but-alive / active / cannot
   tell, and a fast run takes a dead holder's lock at once. Operationally: `restart` on a `Type=oneshot`
   update unit interrupts the run and leaves exactly that behind — read `--status`, then `start`.
+
+## Engine work items from the 2026-12-17 site review (peace-paths)
+
+A full review of the live deployment on 2026-12-17; the site's own diary (its audit entry 56) carries the
+numbers and the commands. Most of what it found was the site's to fix, and was fixed that day in the
+site's own config. Five items are engine-only — they live in code a site checkout must not edit, or in a
+checker a site cannot fix for itself. None is scheduled; they are listed by what a reader sees today.
+Each carries what was measured, the proposed shape, and the check that should pin it.
+
+### W1. The translation fallback caches without validation — the leak the sweep could only drain
+
+Measured on the live deployment's cache (2026-12-17): the batch path validates every line (`_clean`
+rejects foreign script), but the per-line fallback `_translate()` caches the model's answer **without
+validation**, and cache hits are served without re-checking. A scan found 80 unambiguous contaminated
+entries — 11 carrying CJK inside Hebrew/Arabic answers, the rest Latin fragments fused into Hebrew or
+Arabic words (a Hebrew title reading `בבית ה白色 לבן`, `קtaiב`, `לוחם great'`). 125 entries were dropped
+through `pt translations --term … --drop` plus 4,440 unlabelled; the cache went 7,860 → 3,295. Published
+contaminated rows persist until retention trims them, and the verification run still reported "2 of 44
+translation line(s) fell back to a one-line call": the path is open, and the sweep only drained what it
+could name.
+
+The policy has a second problem that explains how contamination gets in: `_clean`'s declared-minus-own
+ranges reject **any** Latin character inside a Hebrew or Arabic answer, so legitimate carry-over tokens —
+acronyms and outlet names present in the English original (IMEC, UKMTO, F-35, DW.com) — are rejected by
+the batch path and fall through to the unvalidated fallback. The strict rule and the leak are the same
+bug seen from two ends.
+
+Proposal: (a) a carry-over-aware policy — a token present in the source text is legitimate; foreign
+script and script fused into a word are contamination; (b) validate the fallback's answer with the same
+policy before it is cached; (c) validate cache reads, so an entry poisoned by an older version stops
+being servable. Acceptance: extend `tools/check-translation-cache.py` — a poisoned fallback answer must
+not enter the cache or the payload; an acronym carried over from the original must survive; a poisoned
+cache entry must not be served.
+
+### W2. Clustering merges reprints, not retellings
+
+Measured on the live archive (2026-12-17): one tracker carried one world leader's G20 remarks as 13
+separate rows across three days, while a >50% token-overlap detector found only 2 verbatim near-duplicate
+pairs — the duplicates are paraphrases, exactly what token clustering (`archive_sim_threshold` over title
+tokens) misses. The verbatim path works: 54 of 200 rows carried `reprints`.
+
+Proposal: a second similarity signal inside the existing resolution window that survives rewording —
+character n-gram Jaccard or embeddings over titles — as a candidate pass beside the token rule, not a
+replacement. The tuning table's own warning governs the threshold: "rows merge into one development more
+easily — and a false merge deletes an event". Audit 33's lesson applies with full force (folding a
+statement about an event into the event is the defect the rule refuses), so any threshold is measured
+against a sample of the live archive before it ships — the A/B harness (`tools/ab-tier.py`,
+`tools/tier-reask.py`) is the precedent. Acceptance: a paraphrased pair (same story, different wording)
+merges inside the window; a same-day different-story pair does not; the false-merge rate on the archive
+sample is reported with the threshold.
+
+### W3. Non-English headlines enter the working-language field untranslated
+
+Mechanism: event text is built as `text = _text_map(rep_article["title"])` — the raw headline goes into
+the `WORK_LANG` field. Measured on the live payload (2026-12-16): two rows from Hebrew-language feeds
+carried Hebrew in the `en` field, and the frontend template's script guard for the working language
+performs no check (`hasScriptText` returns true for English unconditionally), so those rows reach English
+readers in the source language. The site added five native-language feeds on 2026-12-17 (Arabic, Persian,
+Gulf, Levantine, Israeli), which makes this a daily path, not an edge case.
+
+Proposal: detect a headline whose script is not `WORK_LANG`'s and normalise it before event construction
+— one batched ask per run for the non-English titles (a handful per day), or let the classifier emit an
+English headline for non-English articles. The translation stage then works as it does today. The
+invariant holds: the engine writes in `WORK_LANG` and keeps that field internally, even on a site that
+publishes no English. Acceptance: an Arabic-titled article yields an English `en` field and he/ar
+translations; an English-titled article costs zero extra asks (a one-language site must still show "0
+LLM calls in translation"); the template's script check stays a backstop, not the fix.
+
+### W4. `check-tuning` fails a deployment that tunes
+
+Measured 2026-12-17: the check's "every documented default is the value the engine actually starts with"
+compares the module constants **after** `point_at_config` → `load_site()` has applied the site's
+`site.json → tuning` block. A deployment that legitimately sets one knob fails its own battery (setting
+`translation_cache_max` in the site's `site.json` turned the check red; reverting it turned it green),
+and the audit-era posture "this deployment sets nothing in tuning" is encoded by accident — the checker
+cannot tell engine drift from site tuning.
+
+Proposal: the assertion is about the engine's source constants against `TUNABLES`' documented defaults —
+site config is irrelevant to it. Capture the constants before tuning is applied (right after
+`exec_module`), or run the drift pass against a fixture site without a tuning block (the checker already
+builds fixture sites for its behavioural passes). Acceptance: the check passes both on an untuned
+deployment and on a fixture carrying a tuning block; it still fails on real drift (a constant moved
+without `TUNABLES`).
+
+### W5. The per-tracker page cannot be filtered, and the site publishes no feed
+
+Measured in the site review (2026-12-17): `/s/<id>` serves up to `archive_publish_rows` rows as one flat
+list — one tracker showed 60 rows from a single day — with no date, source or tier filter, and the site
+offers no RSS/Atom output for itself or per tracker. Both live in engine-owned territory: the page is
+server-rendered by `functions/s/[id].js`, and a new route is an engine change, which is why the site
+could not do either side.
+
+Proposal: (a) client-side filter controls on the per-tracker page — the data already ships inline, so
+this is template plus a little JS, no new route; (b) feed output (`/feed.xml`, and per tracker) generated
+from the same published data, with the same `X-Papertrail-Data` semantics and cache posture as
+`/data.json`. Feed output is not among beta's explicit non-goals (which exclude non-RSS *input*
+sources, per-tracker OG images and Search Console), so (b) contradicts no locked decision — but it is a
+new public surface, and the seam's change-log row should name it. Acceptance:
+`tools/test-functions.mjs` covers the new routes including the 404/503 paths and the id validation the
+existing route already carries (`^[a-z0-9][a-z0-9-]{0,79}$`); a filter that hides rows never hides the
+count the header states.
