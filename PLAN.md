@@ -437,3 +437,35 @@ new public surface, and the seam's change-log row should name it. Acceptance:
 `tools/test-functions.mjs` covers the new routes including the 404/503 paths and the id validation the
 existing route already carries (`^[a-z0-9][a-z0-9-]{0,79}$`); a filter that hides rows never hides the
 count the header states.
+
+## The 2026-12-17 session: what shipped, and what is queued
+
+W1–W4 above shipped in this session, plus the cache-bust check (`check-assets`), the M3 row rewrite, and
+the subject test lifted into `prompts.example.json` so a new site inherits it. W2 shipped its clustering
+half only — the archive half is W7 below. What remains is queued here in the same shape as W1–W5, with
+its measurement, because none of it is scheduled and a queued item with a measurement is work, not a
+promise:
+
+### W6. `pt calibrate` — the thresholds are still one deployment's measurements (ask A7).
+Minimal shape: replay a fixed fixture against the configured endpoint and print tokens/sec, JSON-valid
+rate and refusal count per prompt type, so a threshold decision has a cross-site basis instead of a
+single diary entry. PLAN deferred it deliberately; it is queued, not forgotten.
+
+### W7. The archive-resolution paraphrase path — W2's other half.
+W2 shipped the clustering pass. The archive path was built and reverted: a paraphrase fold there
+bypasses the chain guard, the load-bearing false-merge stop, and `check-archive-dedupe`'s chain-guard
+row caught it. Measured 2026-12-17 over the live archive: word-divergent retellings (the G20-remarks
+type) score ~0.21 on character n-grams — inside the unrelated-pair distribution (p99 0.29) — so no
+title-similarity bar catches them without false merges. Catching them needs embeddings over titles or
+an LLM dedup pass beside the token rule, measured against the live archive before it ships, and wired
+so the chain guard still arbitrates.
+
+### W8. Ask A6 — a way to ask "is any site still on the legacy header?".
+The engine cannot enumerate sites. Shape: a report that reads every site it can see (`sites/` in the
+checkout, plus named siblings) for its `legacy_data_header` state, so dropping the `X-Peace-Paths-Data`
+fallback is a checked decision rather than a guess.
+
+### W9. The wizard's relevance measures are word overlap and go blind cross-language.
+PLAN records this as open work: a Hebrew publisher scored 0% relevance against an English subject, so
+the "no measurement, no feed" criterion silently rejects non-English sources. Make the wizard's
+subject-relevance and evidence gates script-aware (or translate the sample before scoring).
