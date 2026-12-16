@@ -6354,28 +6354,22 @@ _HEADLINE_LATIN_RATIO = 0.5           # a normalised answer must read as English
 
 
 def _headline_script_counts(title):
-    """Letter counts by script family. Digits and punctuation are not letters."""
-    counts = {}
+    """Letter counts as Latin or not. The headline check asks one question — does this title
+    read as an English headline, i.e. is it mostly Latin script — so the buckets are Latin and
+    everything-else, and no language code appears in the engine: the reader's languages are the
+    site's to declare in site.json, not the engine's to guess. Digits and punctuation are not
+    letters."""
+    latin = 0
+    other = 0
     for ch in title or "":
-        o = ord(ch)
-        if 0x0590 <= o <= 0x05FF or 0xFB1D <= o <= 0xFB4F:
-            fam = "he"
-        elif 0x0600 <= o <= 0x06FF or 0x0750 <= o <= 0x077F or 0xFB50 <= o <= 0xFDFF or 0xFE70 <= o <= 0xFEFF:
-            fam = "ar"
-        elif 0x0400 <= o <= 0x04FF:
-            fam = "ru"
-        elif 0x0370 <= o <= 0x03FF:
-            fam = "el"
-        elif 0x4E00 <= o <= 0x9FFF or 0x3040 <= o <= 0x30FF or 0xAC00 <= o <= 0xD7AF:
-            fam = "cjk"
-        elif ("a" <= ch <= "z") or ("A" <= ch <= "Z") or 0x00C0 <= o <= 0x024F:
-            fam = "latin"
-        elif ch.isalpha():
-            fam = "other"
-        else:
+        if not ch.isalpha():
             continue
-        counts[fam] = counts.get(fam, 0) + 1
-    return counts
+        o = ord(ch)
+        if ("a" <= ch <= "z") or ("A" <= ch <= "Z") or 0x00C0 <= o <= 0x024F:
+            latin += 1
+        else:
+            other += 1
+    return {"latin": latin, "other": other}
 
 
 def _headline_needs_work(title):
