@@ -1453,6 +1453,8 @@ TUNABLES = {
                                   "up": "an article key is remembered longer before it may be fetched again"},
     "archive_sim_threshold":     {"const": "ARCHIVE_SIM_THRESHOLD", "default": 0.55, "range": (0.05, 1.0),
                                   "kind": float, "up": "rows merge into one development more easily — and a false merge deletes an event"},
+    "paraphrase_sim":            {"const": "PARAPHRASE_SIM", "default": 0.45, "range": (0.3, 0.9),
+                                  "kind": float, "up": "how alike two headlines' character sequences must be for a retelling of one development to fold when the token rule says no — lower merges more easily, and a false merge deletes an event"},
     "archive_window_hours":      {"const": "ARCHIVE_DEDUP_WINDOW_HOURS", "default": 24 * 8, "range": (1, 24 * 60),
                                   "kind": int, "up": "rows further apart in time can still be recognised as one development"},
     "archive_max_passes":        {"const": "ARCHIVE_DEDUP_MAX_PASSES", "default": 4, "range": (1, 10), "kind": int,
@@ -4573,6 +4575,23 @@ def _title_similarity(t1, t2):
     return len(intersection) / len(union)
 
 
+def _char_ngrams(text, n=3):
+    """Character n-grams of a normalized title, whitespace gone. A signal that survives
+    rewording: two headlines for one development share the character sequences of their
+    key terms even when they share few whole words after the stopword pass."""
+    t = re.sub(r"\s+", "", (text or "").lower())
+    if len(t) < n:
+        return {t} if t else set()
+    return {t[i:i + n] for i in range(len(t) - n + 1)}
+
+
+def _char_ngram_jaccard(a, b, n=3):
+    ga, gb = _char_ngrams(a, n), _char_ngrams(b, n)
+    if not ga or not gb:
+        return 0.0
+    return len(ga & gb) / len(ga | gb)
+
+
 # ── Event resolution (what the clustering below actually uses) ──────────
 # The old rule — Jaccard over normalized *titles* at 0.65 (0.55 inside 6 h) — was a
 # no-op in practice: on a 266-article / 48-hour fixture it merged nothing at all
@@ -4690,6 +4709,14 @@ def cluster_events(pairs, source_profiles=None, threshold=0.52, time_window_hour
             # are simply a subset of the other's, which Jaccard punishes.
             small, big = (ta, tb) if len(ta) <= len(tb) else (tb, ta)
             if len(small) >= 4 and small <= big:
+                return True
+            # W2: a retelling, not a reprint. Two headlines for one development can share few
+            # whole words and still share the character sequences of their key terms; the token
+            # rule below misses them by design (it is tuned not to merge different stories).
+            # Measured on the live archive (2026-12-17, 17913 within-tracker pairs): same-story
+            # retellings score 0.47-0.64, different stories 0.10, unrelated pairs p99=0.29 — so
+            # PARAPHRASE_SIM sits in the gap. The caller's time window still gates this.
+            if _char_ngram_jaccard(a["norm"], b["norm"]) >= PARAPHRASE_SIM:
                 return True
             inter = a["toks"] & b["toks"]
             if not inter:
@@ -7549,6 +7576,8 @@ def _absorb_event(host, incoming, source_profiles=None):
 
 
 ARCHIVE_SIM_THRESHOLD = 0.55      # stricter than clustering: a false merge deletes an event
+PARAPHRASE_SIM = 0.45             # W2: character n-gram bar for a retelling; measured in the gap
+                                  # between same-story (0.47+) and unrelated (p99 0.29) pairs
 ARCHIVE_DEDUP_WINDOW_HOURS = 24 * 8
 ARCHIVE_DEDUP_MAX_PASSES = 4
 # The lower tier, measured on the live archive of 2026-12-02 (427 rows, 7 trackers). One wave of
