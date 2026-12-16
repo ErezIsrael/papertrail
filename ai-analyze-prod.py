@@ -6204,21 +6204,102 @@ def drop_translations(term=None, lang=None, stale_config=False, unlabelled=False
     return 0
 
 
+_TOKEN_RE = re.compile(r"[^\W_]+", re.UNICODE)
+
+
+def _word_tokens(text):
+    """Words delimited by whitespace and punctuation, scripts intact: "קtaiב" is one token, "DW.com"
+    is two. The carry-over policy is judged per token, because the measurement that produced it (audit
+    56) found fusion inside a word, not across one."""
+    return _TOKEN_RE.findall(text or "")
+
+
+def _declared_ranges():
+    """Script ranges of the languages the translator produces — the batch path's `declared`, shared so
+    the fallback and the cache read are held to the same policy as the batch itself."""
+    return [r for l in _target_langs() for r in ([_script_range(l)] if _script_range(l) else [])]
+
+
+def _translation_line_ok(s, lang, orig, foreign, declared):
+    """Whether one translated line may be cached or served — the carry-over-aware policy (W1).
+
+    Measured on the live deployment the day it was written (audit 56, 2026-12-17): 80 unambiguous
+    contaminated entries — CJK inside Hebrew/Arabic answers, Latin fragments fused into Hebrew or
+    Arabic words — entered the cache through the unvalidated fallback, while the strict batch rule
+    rejected the legitimate carry-over tokens beside them (IMEC, UKMTO, DW.com). The policy that
+    separates them:
+
+      * a token present in the original is legitimate, in whatever script it is written — the
+        translator preserves what the source gave it;
+      * a script fused into a word is contamination — no legitimate text fuses scripts;
+      * a foreign-script token the original does not carry is contamination;
+      * a token in another published language's script that the original does not carry is
+        contamination — the model left part of the sentence in that language;
+      * spaced Latin is legitimate: the ambiguous set the audit measured (outlet names, acronyms)
+        was left alone on purpose, and an engine that guesses at a script rejects good text.
+
+    Returns (ok, reason)."""
+    if not s or not s.strip():
+        return False, "empty"
+    if s.strip() == (orig or "").strip():
+        return False, "copy-of-original"
+    rng = _script_range(lang)
+    if rng and not any(rng[0] <= c <= rng[1] for c in s):
+        return False, "no-target-script"
+    others = [r for r in declared if r != rng]
+    src = {t.lower() for t in _word_tokens(orig)}
+    for tok in _word_tokens(s):
+        if len(tok) < 2:
+            continue                                # a digit, a single letter, punctuation: neutral
+        classes = set()
+        for c in tok:
+            if rng and rng[0] <= c <= rng[1]:
+                classes.add("own")
+            elif any(lo <= c <= hi for lo, hi in foreign):
+                classes.add("foreign")
+            elif any(a <= c <= b for a, b in others):
+                classes.add("other")
+            elif ("a" <= c <= "z") or ("A" <= c <= "Z"):
+                classes.add("latin")
+        if len(classes) > 1:
+            return False, "fused-script"            # e.g. קtaiב — no legitimate text fuses scripts
+        if not classes or classes == {"own"} or classes == {"latin"}:
+            continue                                # target script, or spaced Latin: legitimate
+        if tok.lower() in src:
+            continue                                # carry-over: the original carried it
+        return False, ("foreign-script" if classes == {"foreign"} else "other-language-script")
+    return True, ""
+
+
 def _translate(text, lang):
     """One text into one target language, through the cache. The batch path is the normal one; this
-    is what a line the batch got wrong falls back to, and what an ad-hoc text uses."""
+    is what a line the batch got wrong falls back to, and what an ad-hoc text uses.
+
+    W1: every answer is held to the same carry-over-aware policy before it is cached, a cache hit is
+    held to it before it is served, and a failure is never a decision — a model failure or a rejected
+    answer comes back empty (the shape the engine already reads as "not translated yet"), uncached
+    and counted, so the next run asks again instead of serving the poison forever."""
     cache_key = _tcache_key(lang, text)
-    if cache_key in _translation_cache:
-        return _translation_cache[cache_key]
+    cached = _cache_text(_translation_cache.get(cache_key))
+    if cached:
+        if _translation_line_ok(cached, lang, text, _foreign_ranges(), _declared_ranges())[0]:
+            return cached
+        _TRANSLATION_STATS["cacheRejected"] += 1
+        _translation_cache.pop(cache_key, None)      # a poisoned decision stops being servable
     name = _lang_name(lang)
     prompt = f"Translate this to {name}. Output ONLY the translation, no other text:\n\n{text}"
     result = _llm_chat([
         {"role": "system", "content": "You are a translator. Output ONLY the translated text."},
         {"role": "user", "content": prompt}
     ], max_tokens=500, timeout=60, raw_text=True)
-    translated = result if isinstance(result, str) and result else text
-    _translation_cache[cache_key] = _cache_entry(translated, lang)
-    return translated
+    if not isinstance(result, str) or not result.strip():
+        _TRANSLATION_STATS["fallbackEmpty"] += 1
+        return ""                                    # a failure is never cached: the line retries
+    if not _translation_line_ok(result, lang, text, _foreign_ranges(), _declared_ranges())[0]:
+        _TRANSLATION_STATS["fallbackRejected"] += 1
+        return ""
+    _translation_cache[cache_key] = _cache_entry(result, lang)
+    return result
 
 
 def _translate_map(text):
@@ -6239,7 +6320,8 @@ def _translate_map(text):
 _ARCHIVE_MERGE = {}
 _ARCHIVE_PUBLISH = {}
 _TRANSLATION_STATS = {"batches": 0, "pairs": 0, "batchShort": 0,
-                      "lineRejected": 0, "singleFallbacks": 0}
+                      "lineRejected": 0, "singleFallbacks": 0,
+                      "cacheRejected": 0, "fallbackRejected": 0, "fallbackEmpty": 0}
 
 
 # ── the translation ask ───────────────────────────────────────────
@@ -6387,12 +6469,25 @@ def _batch_translate_langs(texts):
         # Three lines that are the whole of 0-4: a site publishing one language asks the translator
         # for nothing at all — no cache read, no batch, no counter, no foreign-language field.
         return {t: _text_map(t) for t in unique}
+    # The policy the batch answers are held to is the policy a cache hit is held to as well: an
+    # entry poisoned by an older version stops being servable the moment it is read (W1).
+    foreign = _foreign_ranges()
+    declared = [r for l in langs for r in ([_script_range(l)] if _script_range(l) else [])]
+
     # Cache first: the same English line recurs run after run (fast mode merges events it translated
     # days ago) and every miss costs ~3.8 s of LLM time.
     out = {}
     todo = []
     for t in unique:
-        cached = {l: _cache_text(_translation_cache.get(_tcache_key(l, t))) for l in langs}
+        cached = {}
+        for l in langs:
+            val = _cache_text(_translation_cache.get(_tcache_key(l, t)))
+            if val:
+                if not _translation_line_ok(val, l, t, foreign, declared)[0]:
+                    _TRANSLATION_STATS["cacheRejected"] += 1
+                    _translation_cache.pop(_tcache_key(l, t), None)
+                    val = ""
+            cached[l] = val
         if all(cached.values()):
             out[t] = _text_map(t, cached)
         else:
@@ -6439,28 +6534,6 @@ def _batch_translate_langs(texts):
                 if isinstance(result.get(l), list):
                     lines[l] = [str(x) for x in result[l][:len(chunk)]]
 
-        def _clean(s, lang, orig, foreign, declared):
-            """Reject a line the model did not really translate: empty, a copy of the English, or
-            written in some other script. Ranges come from _SCRIPT_RANGES; a language the engine does
-            not know gets the first two checks only, because guessing at a script would reject good
-            text. A character from another language this site publishes is contamination in either."""
-            if not s or s == orig:
-                return None
-            rng = _script_range(lang)
-            if rng and not any(rng[0] <= c <= rng[1] for c in s):
-                return None
-            for c in s:
-                for lo, hi in foreign:
-                    if lo <= c <= hi:
-                        return None      # a script no language of this site's is written in
-                for orng in declared:
-                    if orng[0] <= c <= orng[1]:
-                        return None
-            return s
-
-        foreign = _foreign_ranges()
-        declared = [r for l in langs for r in ([_script_range(l)] if _script_range(l) else [])]
-
         for i, orig in enumerate(chunk):
             _TRANSLATION_STATS["pairs"] += 1
             # Counted before the fallbacks, so it still means what its name says: the batch answer
@@ -6469,14 +6542,17 @@ def _batch_translate_langs(texts):
                 _TRANSLATION_STATS["batchShort"] += 1
             got = {}
             for l in langs:
-                clean = _clean((lines[l][i] if i < len(lines[l]) else "").strip(), l, orig,
-                               foreign, [r for r in declared if r != _script_range(l)])
-                if clean is None:
+                line = (lines[l][i] if i < len(lines[l]) else "").strip()
+                if _translation_line_ok(line, l, orig, foreign, declared)[0]:
+                    got[l] = line
+                    _translation_cache[_tcache_key(l, orig)] = _cache_entry(line, l)
+                else:
                     _TRANSLATION_STATS["lineRejected"] += 1
                     _TRANSLATION_STATS["singleFallbacks"] += 1
-                    clean = _translate(orig, l)
-                got[l] = clean
-                _translation_cache[_tcache_key(l, orig)] = _cache_entry(clean, l)
+                    # _translate validates before it caches and never caches a failure: a degraded
+                    # line comes back empty — the shape the engine reads as "not translated yet" —
+                    # and the counters in health.json say how often that happened.
+                    got[l] = _translate(orig, l)
             out[orig] = _text_map(orig, got)
 
     return out
@@ -8358,6 +8434,16 @@ def main():
             f"{_TRANSLATION_STATS['singleFallbacks']} of "
             f"{2 * _TRANSLATION_STATS['pairs']} translation line(s) fell back to a "
             "one-line call")
+    if (_TRANSLATION_STATS["fallbackRejected"] or _TRANSLATION_STATS["cacheRejected"]
+            or _TRANSLATION_STATS["fallbackEmpty"]):
+        # W1: the policy is loud about what it refused, because a refused line is a reader seeing
+        # the working language, and a poisoned cache entry that stopped being served is a memory
+        # hole somebody should look at.
+        health["warnings"].append(
+            f"{_TRANSLATION_STATS['fallbackRejected']} fallback answer(s) and "
+            f"{_TRANSLATION_STATS['cacheRejected']} cache hit(s) failed the translation policy and "
+            f"were not served; {_TRANSLATION_STATS['fallbackEmpty']} model failure(s) were left "
+            "uncached so the next run asks again")
     for sol in data.get("solutions", []):
         if not (sol.get("events") or []):
             health["warnings"].append(f"{sol['id']}: no events")
