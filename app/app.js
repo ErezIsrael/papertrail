@@ -284,12 +284,14 @@ function formatTime(dateStr) {
 /* ── Script Detection Regexes ─────────────────────────── */
 const HE_BROADER = /[\u05D0-\u05EA\u05F0-\u05F4\uFB1D-\uFB4F]/; // Hebrew letters + presentation forms
 const AR_BROADER = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/; // Arabic + extended
+const CJK_BROADER = /[\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/; // CJK + kana + hangul
 
 function hasScriptText(lang, text) {
   // Returns true if `text` contains characters in the expected script for `lang`
   if (lang === 'he') return HE_BROADER.test(text);
   if (lang === 'ar') return AR_BROADER.test(text);
-  return true; // English — no script check
+  if (lang === 'en') return !HE_BROADER.test(text) && !AR_BROADER.test(text) && !CJK_BROADER.test(text);
+  return true; // any other language — no script check
 }
 
 function sanitizeText(text) {
@@ -338,6 +340,12 @@ function getLangText(obj, fallback) {
       }
       // No native script found — this is untranslated English masquerading as he/ar
       // Fall through to English fallback below
+    } else if (currentLang === 'en') {
+      // W3 backstop: the en field carrying foreign script is the leak the pipeline fixes by
+      // normalising headlines before they are built. The guard stays a backstop: the caller's
+      // fallback is better than printing a foreign-script headline to an English reader.
+      if (hasScriptText('en', cur)) return cur;
+      return fallback || '';
     } else {
       return cur;
     }

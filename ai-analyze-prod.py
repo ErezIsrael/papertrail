@@ -6309,6 +6309,116 @@ def _translate_map(text):
 
 
 
+# ── W3: the working-language field carries the engine's own language ─────────
+# Measured on the live deployment (2026-12-16, peace-paths): two rows from Hebrew-language
+# feeds carried Hebrew in the `en` field, because event text is built from the raw headline,
+# and the frontend's script guard for the working language performs no check. The site added
+# five native-language feeds the same day, which made this a daily path, not an edge case.
+# The engine writes in WORK_LANG and keeps that field internally, even on a site that
+# publishes no English: a headline whose script is not English's is normalised here, before
+# classification and clustering, in one batched ask per chunk (a handful per day). An
+# English-titled article costs nothing. A title the ask did not clean keeps its original —
+# an article is never lost to a translation failure — and the counters in health.json say
+# how often that happened.
+
+_HEADLINE_STATS = {"normalized": 0, "kept": 0}
+_HEADLINE_FOREIGN_RATIO = 1.0 / 3.0   # a title a third foreign script is not an English headline
+_HEADLINE_LATIN_RATIO = 0.5           # a normalised answer must read as English: half its letters Latin
+
+
+def _headline_script_counts(title):
+    """Letter counts by script family. Digits and punctuation are not letters."""
+    counts = {}
+    for ch in title or "":
+        o = ord(ch)
+        if 0x0590 <= o <= 0x05FF or 0xFB1D <= o <= 0xFB4F:
+            fam = "he"
+        elif 0x0600 <= o <= 0x06FF or 0x0750 <= o <= 0x077F or 0xFB50 <= o <= 0xFDFF or 0xFE70 <= o <= 0xFEFF:
+            fam = "ar"
+        elif 0x0400 <= o <= 0x04FF:
+            fam = "ru"
+        elif 0x0370 <= o <= 0x03FF:
+            fam = "el"
+        elif 0x4E00 <= o <= 0x9FFF or 0x3040 <= o <= 0x30FF or 0xAC00 <= o <= 0xD7AF:
+            fam = "cjk"
+        elif ("a" <= ch <= "z") or ("A" <= ch <= "Z") or 0x00C0 <= o <= 0x024F:
+            fam = "latin"
+        elif ch.isalpha():
+            fam = "other"
+        else:
+            continue
+        counts[fam] = counts.get(fam, 0) + 1
+    return counts
+
+
+def _headline_needs_work(title):
+    """True when the headline does not read as an English one: no Latin letters at all, or
+    foreign letters making up more than a third of its letters. A brand name inside a Hebrew
+    headline is a third of letters at most; a Hebrew headline is not."""
+    counts = _headline_script_counts(title)
+    total = sum(counts.values())
+    if total == 0:
+        return False
+    latin = counts.get("latin", 0)
+    return latin == 0 or (total - latin) / total >= _HEADLINE_FOREIGN_RATIO
+
+
+def _normalised_headline_ok(s, orig):
+    """The normalised answer must be a real English line: non-empty, not a copy, and reading
+    as English — at least half its letters Latin. Carry-over tokens (IMEC, DW.com) are Latin,
+    so they survive; a kept foreign phrase drops the ratio and the original title stays."""
+    if not isinstance(s, str) or not s.strip() or s.strip() == (orig or "").strip():
+        return False
+    counts = _headline_script_counts(s)
+    total = sum(counts.values())
+    return total > 0 and counts.get("latin", 0) / total >= _HEADLINE_LATIN_RATIO
+
+
+def _normalise_work_lang_titles(articles):
+    """W3: one batched ask per chunk of foreign-script headlines, into WORK_LANG. Mutates the
+    in-memory article list only — the corpus and the saved stage keep the item as it arrived."""
+    todo = [(i, a.get("title", "")) for i, a in enumerate(articles)
+            if _headline_needs_work(a.get("title", ""))]
+    if not todo:
+        return
+    groups, cur, cur_chars = [], [], 0
+    for i, t in todo:
+        n = len(t)
+        if cur and (len(cur) >= 30 or cur_chars + n > 2000):
+            groups.append(cur)
+            cur, cur_chars = [], 0
+        cur.append((i, t))
+        cur_chars += n
+    if cur:
+        groups.append(cur)
+    for group in groups:
+        payload = json.dumps([t for _, t in group], ensure_ascii=False)
+        result = _llm_chat([
+            {"role": "system", "content": "You are a translator. Output ONLY a JSON object with one "
+                                          "key, \"translations\": an array of translated strings, nothing else."},
+            {"role": "user", "content": f"Translate each of these news headlines into {WORK_LANG} "
+                                        f"naturally, keeping names and acronyms as they are used there. "
+                                        f"The array must hold exactly {len(group)} strings, in the same "
+                                        f"order as the input.\n\n{payload}"}
+        ], max_tokens=2000, timeout=120)
+        answers = None
+        if isinstance(result, list):
+            answers = [str(x) for x in result]
+        elif isinstance(result, dict) and isinstance(result.get("translations"), list):
+            answers = [str(x) for x in result["translations"]]
+        if not answers or len(answers) != len(group):
+            _HEADLINE_STATS["kept"] += len(group)
+            continue
+        for (i, orig), ans in zip(group, answers):
+            if _normalised_headline_ok(ans, orig):
+                articles[i]["title"] = ans.strip()
+                _HEADLINE_STATS["normalized"] += 1
+            else:
+                _HEADLINE_STATS["kept"] += 1
+    print(f"  \U0001f310 Headlines: {_HEADLINE_STATS['normalized']} normalised to {WORK_LANG}, "
+          f"{_HEADLINE_STATS['kept']} kept their original script")
+
+
 # What the batch translation stage actually managed, published in the health report.
 # Measured on 56 real published texts (11.5 KB) on 2026-11-30: every chunk came back
 # complete (56/56 Hebrew, 56/56 Arabic), so the "chunk returned 6 of 10 lines" failure
@@ -8144,6 +8254,12 @@ def main():
         release_lock(mode)
         sys.exit(3)
 
+    # 2.7 W3: the working-language field carries the engine's own language even on a site that
+    # reads feeds in other languages. One batched ask per chunk of foreign-script headlines;
+    # an English-titled article costs nothing. After the queue: this asks the model.
+    if not args.fetch_only:
+        _normalise_work_lang_titles(articles)
+
     # 3. AI Classification
     _write_heartbeat(os.getpid(), mode, "classifying")
     if args.fetch_only:
@@ -8375,6 +8491,7 @@ def main():
             ("cacheStaleConfig", TRANSLATION_CFG["stale"]),
             ("cacheUnlabelled", TRANSLATION_CFG["unlabelled"]),
             ("translationContract", TRANSLATION_CONTRACT)]),
+        "headlines": dict(_HEADLINE_STATS),
         "archive": {**{k: v for k, v in _ARCHIVE_MERGE.items()}, **_ARCHIVE_PUBLISH},
         "frames": _frame_stats(data),
         "corpus": _corpus_health(),
@@ -8444,6 +8561,13 @@ def main():
             f"{_TRANSLATION_STATS['cacheRejected']} cache hit(s) failed the translation policy and "
             f"were not served; {_TRANSLATION_STATS['fallbackEmpty']} model failure(s) were left "
             "uncached so the next run asks again")
+    if _HEADLINE_STATS["kept"]:
+        # W3: a headline the normalisation ask did not clean keeps its original script — a
+        # reader may see a foreign-language headline, and the operator should know it is not
+        # a frontend bug but a line the ask did not answer.
+        health["warnings"].append(
+            f"{_HEADLINE_STATS['kept']} headline(s) in a non-English script kept their original: "
+            "the normalisation ask did not return a clean line for them")
     for sol in data.get("solutions", []):
         if not (sol.get("events") or []):
             health["warnings"].append(f"{sol['id']}: no events")
