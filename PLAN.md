@@ -451,14 +451,38 @@ Minimal shape: replay a fixed fixture against the configured endpoint and print 
 rate and refusal count per prompt type, so a threshold decision has a cross-site basis instead of a
 single diary entry. PLAN deferred it deliberately; it is queued, not forgotten.
 
-### W7. The archive-resolution paraphrase path — W2's other half.
-W2 shipped the clustering pass. The archive path was built and reverted: a paraphrase fold there
-bypasses the chain guard, the load-bearing false-merge stop, and `check-archive-dedupe`'s chain-guard
+### W7. The archive-resolution paraphrase path — W2's other half. Built, off, and measured.
+W2 shipped the clustering pass. A title-similarity archive fold was built first and reverted: it
+bypassed the chain guard, the load-bearing false-merge stop, and `check-archive-dedupe`'s chain-guard
 row caught it. Measured 2026-12-17 over the live archive: word-divergent retellings (the G20-remarks
 type) score ~0.21 on character n-grams — inside the unrelated-pair distribution (p99 0.29) — so no
-title-similarity bar catches them without false merges. Catching them needs embeddings over titles or
-an LLM dedup pass beside the token rule, measured against the live archive before it ships, and wired
-so the chain guard still arbitrates.
+title-similarity bar catches them without false merges.
+
+The pass that replaced it is built and wired but ships OFF — `llm_paraphrase_fold = 0`, v0.9.49:
+`_paraphrase_candidate_groups` finds candidates by rare-entity overlap inside the window,
+`_llm_confirm_paraphrase` asks the model once per group, and the oldest row absorbs the rest. It
+wakes up only after a measurement over the live archive comes back clean.
+
+The first such measurement (ask A9, 2026-12-17, over the full archive) settled it two ways at once.
+Precision: the model's fold verdicts were 2 of 4 false — two actors' statements on one occasion, two
+demolition reports three days apart — so the knob stays at 0. Recall: the clusters that motivated the
+fold (one summit speech carried as many rows, one statement carried by many outlets) were not
+candidates at all. The two-shared-rare-entities rule behind a >25% bucket-common exclusion leaves
+them one shared rare entity, because the actors that link a retelling are exactly what the cutoff
+removes, and the entity extractor splits a multi-word name into tokens that chain topic rows.
+
+So the reshape is two-sided, and a measurement that found a precision failure governs every reshape
+proposed after it. Widening the candidates alone would put more groups in front of a 50%-precision
+verdict and fail the gate harder. The recall half keeps multi-word named entities intact and anchors
+a candidate on a shared named-event marker inside a tight window; the precision half is a
+date-proximity fold guard that rejects a fold whose rows span more than about a day. A bar moves only
+on a measurement that shows recall up AND the false-merge rate held — two numbers, never one.
+
+The harness for that measurement is built: `tools/measure-candidate-signal.py` runs the shipping
+signal and the event-anchored alternative over an archive export and reports both numbers, and
+`tools/check-candidate-signal.py` proves offline that the reshape is additive — the shipping rule and
+the knob are untouched. The event-anchored signal and the fold guard live in the tool, not the
+pipeline. Until the harness measures clean over the live archive, `llm_paraphrase_fold` stays at 0.
 
 ### W8. Ask A6 — a way to ask "is any site still on the legacy header?".
 The engine cannot enumerate sites. Shape: a report that reads every site it can see (`sites/` in the

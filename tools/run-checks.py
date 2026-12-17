@@ -46,6 +46,7 @@ CHECKS = [
     ("check-wizard", [PY, "tools/check-wizard.py"], "offline"),
     ("check-tuning", [PY, "tools/check-tuning.py"], "offline"),
     ("check-paraphrase-fold", [PY, "tools/check-paraphrase-fold.py"], "offline"),
+    ("check-candidate-signal", [PY, "tools/check-candidate-signal.py"], "offline"),
     ("check-fetch-identity", [PY, "tools/check-fetch-identity.py"], "offline"),
     ("check-translation-cache", [PY, "tools/check-translation-cache.py"], "offline"),
     ("check-admin", [PY, "tools/check-admin.py"], "offline"),
