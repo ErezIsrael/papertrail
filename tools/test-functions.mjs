@@ -261,6 +261,38 @@ for (const [name, store, wantStatus, wantSource, wantWarning] of cases) {
         !html.includes("<script>alert(1)") && html.includes("&lt;script&gt;alert(1)&lt;/script&gt;"),
         "a headline containing a script tag cannot execute");
 
+  // W5 filter: ?tier= narrows the rows; the count the heading states stays the tracker's total
+  // (peace-paths rule: a filter that hides rows never hides the count); a stray value is the
+  // unfiltered view, not an error. The archive fixture has one initiative and one context row.
+  const countRows = (h) => (h.match(/class="lc-event-item"/g) || []).length;
+  const headingCount = (h) => {
+    const m = /lc-page-heading[^>]*>[\s\S]*?<bdi>\((\d+)\)<\/bdi>/.exec(h);
+    return m ? Number(m[1]) : -1;
+  };
+  // Render in English so the row texts are the predictable English ones. The archive's Hebrew
+  // page would show the translated titles, and the assertion would then be testing translation
+  // rather than filtering. ?lang=en&tier=... is exactly what the filter links produce.
+  const renderTier = async (tier) => {
+    const q = tier ? `?lang=en&tier=${tier}` : "?lang=en";
+    return (await solutionPage(pageCtx("geneva-initiative", q, store))).text();
+  };
+  const noTierHtml = await renderTier("");
+  const ctxHtml = await renderTier("context");
+  const initHtml = await renderTier("initiative");
+  const strayRes = await solutionPage(pageCtx("geneva-initiative", "?lang=en&tier=bogus", store));
+  const strayHtml = await strayRes.text();
+  check("W5 filter: ?tier= shows only that tier's rows, and hides the other tier's entirely",
+        countRows(noTierHtml) === 2 && countRows(ctxHtml) === 1 && countRows(initHtml) === 1 &&
+        ctxHtml.includes("dangerous title") && !ctxHtml.includes("Summit communiqué") &&
+        initHtml.includes("Summit communiqué") && !initHtml.includes("dangerous title"),
+        `no-tier=${countRows(noTierHtml)} context=${countRows(ctxHtml)} initiative=${countRows(initHtml)}`);
+  check("W5 filter: the count the heading states is the tracker's total, never the filtered count",
+        headingCount(noTierHtml) === 2 && headingCount(ctxHtml) === 2 && headingCount(initHtml) === 2,
+        `headings state ${headingCount(noTierHtml)}/${headingCount(ctxHtml)}/${headingCount(initHtml)}`);
+  check("W5 filter: a stray ?tier= is the unfiltered view, not an error",
+        strayRes.status === 200 && countRows(strayHtml) === 2,
+        `status=${strayRes.status} rows=${countRows(strayHtml)}`);
+
   // A week can be all context and one day can be nearly the whole archive. Both facts are the
   // pipeline's to state, and the page states them: an empty initiative count becomes a sentence
   // rather than "0 of 9", and a crowded day gets a header instead of nine dates in a row.
