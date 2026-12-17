@@ -146,7 +146,7 @@ for _stream in (sys.stdout, sys.stderr):
         pass
 
 # ─── Version ─────────────────────────────────────────────────────────
-SCRIPT_VERSION = "3.16.1-a-legacy-header-audit-and-an-endpoint-bench"
+SCRIPT_VERSION = "3.17.0-a-feed-a-filter-and-a-fold-that-measures-first"
 # The shape of site.json this engine reads. A site file may declare its own; a number other than this
 # one is reported as the gap it is — a file written by a newer tool, read by an older pinned copy.
 SITE_SCHEMA_VERSION = 1
