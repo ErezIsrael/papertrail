@@ -27,6 +27,7 @@ const health = await load("functions/health.json.js", "f_health");
 const events = await load("functions/events/[id].json.js", "f_events");
 const solutionPage = await load("functions/s/[id].js", "f_solution");
 const sitemap = await load("functions/sitemap.xml.js", "f_sitemap");
+const feed = await load("functions/feed.xml.js", "f_feed");
 
 const kv = (store, binding = "peace_data") => ({ env: { [binding]: { get: async (k) => store[k] ?? null } } });
 
@@ -539,6 +540,80 @@ for (const [name, store, wantStatus, wantSource, wantWarning] of cases) {
         ["en", "he", "ar"].every((l) => translations[l].signalLevels &&
           ["major", "notable", "minor"].every((k) => typeof translations[l].signalLevels[k] === "string")),
         "major/notable/minor labels present");
+}
+
+// ── /feed.xml: the subscription shape, site-wide and per tracker ─────────
+// A news tracker without a subscription shape is an oddity. The feed is built from the
+// published payload, so it is asserted against one: the items and their order, the channel
+// identity, the per-tracker filter, the id guard (malformed and unknown alike), the 503 when
+// nothing is published, and the last-good rescue under the data-signal header.
+{
+  const feedCtx = (store, url = "https://trail.example/feed.xml") => ({
+    request: new Request(url),
+    env: { peace_data: { get: async (k) => store[k] ?? null } },
+  });
+  const feedData = JSON.stringify({
+    lastUpdated: "2026-11-30T05:00:00+00:00",
+    meta: {
+      slug: "peace", name: { en: "Peace Paths" },
+      tagline: { en: "Where the peace efforts are headed" },
+      baseUrl: "https://trail.example", languages: ["en", "he"], defaultLanguage: "en",
+    },
+    recentEvents: [
+      { solutionId: "geneva-initiative", text: { en: "Ceasefire talks resume in Geneva" },
+        date: "2026-11-30T04:00:00+00:00", source: "Reuters", tier: "initiative" },
+      { solutionId: "iran-us", text: { en: "Oil revenues shift as sanctions ease" },
+        date: "2026-11-29T04:00:00+00:00", source: "BBC", tier: "context" },
+    ],
+    solutions: [
+      { id: "geneva-initiative", name: { en: "Geneva Initiative" },
+        events: [{ solutionId: "geneva-initiative", text: { en: "Ceasefire talks resume in Geneva" },
+                   date: "2026-11-30T04:00:00+00:00", source: "Reuters", tier: "initiative" }] },
+      { id: "iran-us", name: { en: "Iran" }, events: [] },
+    ],
+  });
+  const feedStore = { "data.json": feedData };
+
+  const siteWide = await feed(feedCtx(feedStore));
+  const siteXml = await siteWide.text();
+  const items = (siteXml.match(/<item>/g) || []).length;
+  check("the site-wide feed lists the recent developments, newest first",
+        siteWide.status === 200 && items === 2 &&
+        siteXml.indexOf("Ceasefire talks resume") < siteXml.indexOf("Oil revenues shift") &&
+        (siteWide.headers.get("Content-Type") || "").includes("application/rss+xml") &&
+        siteWide.headers.get("X-Papertrail-Data") === "kv",
+        `status=${siteWide.status} items=${items}`);
+  check("the feed channel carries the site's own name, address, language and self link",
+        siteXml.includes("<title>Peace Paths</title>") &&
+        siteXml.includes("<link>https://trail.example</link>") &&
+        siteXml.includes("<language>en</language>") &&
+        siteXml.includes('rel="self" type="application/rss+xml"'),
+        "channel identity");
+
+  const perTracker = await feed(feedCtx(feedStore,
+      "https://trail.example/feed.xml?tracker=geneva-initiative"));
+  const ptXml = await perTracker.text();
+  check("a per-tracker feed carries only that tracker's developments, named in the title",
+        perTracker.status === 200 && (ptXml.match(/<item>/g) || []).length === 1 &&
+        ptXml.includes("Ceasefire talks resume") && !ptXml.includes("Oil revenues shift") &&
+        ptXml.includes("Geneva Initiative"),
+        `status=${perTracker.status} items=${(ptXml.match(/<item>/g) || []).length}`);
+
+  const badId = await feed(feedCtx(feedStore, "https://trail.example/feed.xml?tracker=../data"));
+  const unknown = await feed(feedCtx(feedStore, "https://trail.example/feed.xml?tracker=no-such-tracker"));
+  check("a malformed or unknown tracker id is a 404, not an empty feed that looks empty",
+        badId.status === 404 && unknown.status === 404,
+        `malformed=${badId.status} unknown=${unknown.status}`);
+
+  const noData = await feed(feedCtx({}));
+  check("the feed refuses to invent a feed when nothing is published",
+        noData.status === 503 && (await noData.text()).indexOf("<item>") === -1,
+        `status=${noData.status}`);
+
+  const rescued = await feed(feedCtx({ "data.json": feedData.slice(0, 50), "data.json.prev": feedData }));
+  check("the feed serves the last good publish and says so under the data-signal header",
+        rescued.status === 200 && rescued.headers.get("X-Papertrail-Data") === "snapshot",
+        `status=${rescued.status} source=${rescued.headers.get("X-Papertrail-Data")}`);
 }
 
 console.log(fails ? `\n${fails} FAILURE(S)` : "\nall function tests passed");
