@@ -491,8 +491,26 @@ rows and bounded groups, precision from the guard and, with `--confirm`, the mod
 `tools/check-candidate-signal.py` proves offline that the reshape is additive and that the named
 end-to-end fixtures behave as claimed: a summit speech, a visit retelling, a multi-outlet statement,
 and the honest limit where the actor is named differently with no shared rare marker. The
-event-anchored signal and the fold guard live in the tool, not the pipeline. Until the harness
-measures clean over the live archive, `llm_paraphrase_fold` stays at 0.
+event-anchored signal and the fold guard live in the tool, not the pipeline.
+
+The harness ran, and the direction is closed. Star grouping fixed the chaining — the largest
+event-anchored group on a busy tracker went from 775 rows to 10, and same-day retellings fold
+correctly, across languages — but the named targets landed 0 of 3 and the false-merge rate did not
+hold. The causes split cleanly. Three are candidate-side bugs, owned: a standalone alphanumeric event
+name ("G20") is never extracted as a marker; the home rule was inverted to rarest-anchor-first,
+electing df-1 junk — date stamps, bylines, sentence fragments — over the genuine event anchors and
+dissolving a shared cluster row by row; and `_PHRASE_RE` matching any two-capital run admits wire
+names and date phrases as anchor-eligible. The fourth is a precision constraint, not a bug: the
+guard's consistency half is tautological on a star (every member shares the anchor by construction),
+and behind it is the wall — no entity signal separates "one development reported over two days" from
+"the same topic on two days." Steinmeier at 34h and the 14.7-day topic pair are the same shape to any
+overlap measure; a strict span guard kills them together. Fixing the three bugs would land the targets
+as bounded groups and then fold the long-span topic pairs anyway. That is why there is no next
+iteration: the gate was recall up AND the false-merge rate held, and the second half cannot be met by
+this approach. The direction is recorded as exhausted — here and in the site's audit 61 — with the
+mechanisms named so the record says why, not just that. `llm_paraphrase_fold` stays at 0; the harness
+stays in place as the instrument that measured it; and a relative anchor bar (df as a share of the
+tracker, not an absolute row count) is noted for any future rebuild.
 
 ### W8. Ask A6 — a way to ask "is any site still on the legacy header?".
 The engine cannot enumerate sites. Shape: a report that reads every site it can see (`sites/` in the
