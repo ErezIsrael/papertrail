@@ -12,11 +12,19 @@ found two things at once, pulling in opposite directions:
     link a retelling are exactly what the cutoff removes — while the entity extractor splits a
     multi-word name ("West Bank" -> west + bank) into tokens that chain topic rows.
 
-Widening the candidates without touching the fold logic would put MORE groups in front of a
-50%-precision verdict and fail the gate harder. So any reshape is two-sided: a recall half (this
-tool's event-anchored candidate signal) and a precision half (the date-proximity fold guard). The
-measurement must show recall up AND the false-merge rate held — a signal that adds groups the model
-then folds wrongly is a regression, not a win.
+The first event-anchored attempt chained: union-find over overlapping windows with no
+bucket-common exclusion turned a whole busy tracker into one 775-row group, and the motivating
+clusters sat inside it, guard-rejected as a unit. This reshape answers that with STAR GROUPING
+around a rare anchor — each candidate group is the set of rows sharing one anchor marker
+directly, and a marker anchors only if its document frequency is low enough that it cannot be a
+topic word every row carries. Transitive chaining is gone by construction; a group is what its
+anchor says it is.
+
+Precision is the fold guard's job, and it is two-sided now: a fold passes on span (its rows are
+close in time) OR on consistency (every member shares a marker rare enough to be the event, not
+the topic). The span half alone killed a genuine retelling — three headlines of one visit, 34h
+apart — that the model confirmed; the consistency half lets it through while a topic pair sharing
+only a common word still fails.
 
 This tool measures; it changes nothing. The shipping candidate rule (`_paraphrase_candidate_groups`)
 and the knob are untouched — the event-anchored signal below is a measurement variant that lives
@@ -24,20 +32,21 @@ here, not in the pipeline.
 
     python tools/measure-candidate-signal.py <events.json> [options]
 
-  --window H          candidate window in hours            (default 48; the shipping rule uses 72)
-  --min-singles N     single proper nouns a pair must share (default 2; a shared phrase needs 1)
-  --phrases-only      anchor only on multi-word named entities, not single proper nouns
-  --fold-max-span H   reject a fold whose rows span more     (default 24)
-  --list-limit N      how many groups to print in detail     (default 60)
-  --confirm           also ask the model per group (needs the run's .env), as measure-paraphrase-fold does
+  --anchor-max-rows N  a marker anchors only if it appears in at most N rows (default 25). This is
+                       the anti-chaining bar: a topic word carried by more rows than this never
+                       anchors, so a busy tracker cannot chain into one group.
+  --fold-max-span H    a fold passes on span <= H, or on consistency (default 24)
+  --phrases-only       anchor only on multi-word named entities, not single proper nouns
+  --list-limit N       how many groups to print in detail (default 60)
+  --confirm            also ask the model per group (needs the run's .env), as measure-paraphrase-fold does
 
 `events.json` is a list of event rows — the shape `events/<id>.json` holds (`text`, `date`, `source`,
 `tier`, `type`, `snippet`). Read-only: no file is written, no knob is set, no event is folded.
 
-Read the output as two numbers, never one. Recall: how many groups the event-anchored signal adds
-that the shipping rule missed. Precision: how many of those the fold guard rejects, and (with
---confirm) how many the model would fold. Both must move the right way before llm_paraphrase_fold
-wakes, and every proposed fold gets read by a human first.
+Read the output as two numbers, never one. Recall: the rows the event-anchored signal puts in
+bounded groups, and whether the targets you are measuring appear as their own groups rather than
+inside a chain. Precision: how many the guard rejects and (with --confirm) how many the model would
+fold, read by a human. Both must move the right way before llm_paraphrase_fold wakes.
 """
 import argparse
 import importlib.util
@@ -46,6 +55,7 @@ import json
 import os
 import re
 import sys
+from collections import Counter, defaultdict
 from datetime import datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -55,8 +65,7 @@ try:
 except (AttributeError, ValueError):
     pass
 
-EVENT_WINDOW_HOURS = 48
-EVENT_MIN_SINGLES = 2
+ANCHOR_MAX_ROWS = 25
 FOLD_MAX_SPAN_HOURS = 24
 LIST_LIMIT = 60
 
@@ -101,42 +110,46 @@ def _event_markers(raw, P, phrases_only=False):
     return markers
 
 
-def _event_anchored_candidate_groups(events, P, window_hours=EVENT_WINDOW_HOURS,
-                                     min_singles=EVENT_MIN_SINGLES, phrases_only=False):
-    """The event-anchored candidate signal — ask A9's recall half. Rows inside the window that share
-    a named event: at least one whole multi-word marker, or enough single proper nouns. There is no
-    bucket-common cutoff here on purpose — the tight window and the marker are the recall guard, and
-    precision is the fold guard's job, measured separately below."""
-    n = len(events)
+def _event_marker_sets(events, P, phrases_only=False):
+    return [_event_markers(f"{P._ev_plain_text(ev)} {ev.get('snippet') or ''}", P, phrases_only)
+            for ev in events]
+
+
+def _marker_df(marker_sets):
+    df = Counter()
+    for ms in marker_sets:
+        df.update(ms)
+    return df
+
+
+def _event_anchored_candidate_groups(marker_sets, df, anchor_max_rows=ANCHOR_MAX_ROWS):
+    """Star grouping around rare anchors — ask A9's anti-chaining reshape. Each candidate group is
+    the rows sharing one anchor marker directly; a marker anchors only if its document frequency is
+    at most anchor_max_rows, so a topic word every row carries never chains them. Transitive
+    union-find is gone: a group is exactly what its anchor says it is. A row belongs to the star of
+    its rarest anchor (tie: the largest star), so the groups partition the rows and no row is folded
+    twice — the rarest shared name is the best available signal of one discrete event, and preferring
+    it keeps a genuine retelling from being swallowed by a bigger topic star it happens to sit in."""
+    n = len(marker_sets)
     if n < 2:
         return []
-    texts = [f"{P._ev_plain_text(ev)} {ev.get('snippet') or ''}" for ev in events]
-    markers = [_event_markers(t, P, phrases_only) for t in texts]
-    dates = [_parse_dt(ev) for ev in events]
-    parent = list(range(n))
-
-    def find(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
+    stars = defaultdict(list)
     for i in range(n):
-        for j in range(i + 1, n):
-            if dates[i] and dates[j]:
-                if abs((dates[i] - dates[j]).total_seconds()) / 3600 > window_hours:
-                    continue
-            shared = markers[i] & markers[j]
-            shared_phrases = sum(1 for m in shared if " " in m)
-            shared_singles = len(shared) - shared_phrases
-            if shared_phrases >= 1 or shared_singles >= min_singles:
-                ri, rj = find(i), find(j)
-                if ri != rj:
-                    parent[rj] = ri
-    buckets = {}
-    for i in range(n):
-        buckets.setdefault(find(i), []).append(i)
-    return [g for g in buckets.values() if len(g) >= 2]
+        for m in marker_sets[i]:
+            if df[m] <= anchor_max_rows:
+                stars[m].append(i)
+    stars = {a: rows for a, rows in stars.items() if len(rows) >= 2}
+    if not stars:
+        return []
+    row_stars = defaultdict(list)
+    for a, rows in stars.items():
+        for i in rows:
+            row_stars[i].append(a)
+    home = {i: min(cands, key=lambda a: (df[a], -len(stars[a]))) for i, cands in row_stars.items()}
+    groups = defaultdict(list)
+    for i, a in home.items():
+        groups[a].append(i)
+    return [(a, sorted(rows)) for a, rows in groups.items() if len(rows) >= 2]
 
 
 def _group_span_hours(gev):
@@ -146,11 +159,22 @@ def _group_span_hours(gev):
     return (max(dates) - min(dates)).total_seconds() / 3600
 
 
-def _fold_guard_ok(gev, max_span_hours=FOLD_MAX_SPAN_HOURS):
-    """The precision half. A fold whose rows span more than the guard is rejected before the model is
-    even asked — two demolition reports three days apart are the case it exists to catch, and a
-    group that straddles the guard is more likely a topic than one development."""
-    return _group_span_hours(gev) <= max_span_hours
+def _fold_guard_ok(member_marker_sets, df, anchor_max_rows, span_hours,
+                   max_span_hours=FOLD_MAX_SPAN_HOURS):
+    """The precision half, two-sided. A fold passes on span — its rows are close in time — or on
+    consistency — every member shares a marker rare enough to be the event, not the topic. The span
+    half alone rejected a genuine retelling (three headlines of one visit, 34h apart); the
+    consistency half lets it through, while a topic pair sharing only a common word still fails."""
+    if span_hours <= max_span_hours:
+        return True, "span"
+    common = None
+    for ms in member_marker_sets:
+        common = set(ms) if common is None else (common & ms)
+    if common:
+        rare = sorted(m for m in common if df[m] <= anchor_max_rows)
+        if rare:
+            return True, "consistency"
+    return False, "span and no rare marker shared by every member"
 
 
 def _fmt_span(hours):
@@ -162,14 +186,14 @@ def main(argv=None):
                                  description="Compare the shipping candidate signal with the "
                                              "event-anchored reshape and report both numbers.")
     ap.add_argument("events_json", help="path to an events.json (a list of event rows)")
-    ap.add_argument("--window", type=float, default=EVENT_WINDOW_HOURS,
-                    help=f"candidate window in hours (default {EVENT_WINDOW_HOURS})")
-    ap.add_argument("--min-singles", type=int, default=EVENT_MIN_SINGLES,
-                    help=f"single proper nouns a pair must share (default {EVENT_MIN_SINGLES})")
+    ap.add_argument("--anchor-max-rows", type=int, default=ANCHOR_MAX_ROWS,
+                    help=f"a marker anchors only if it appears in at most this many rows "
+                         f"(default {ANCHOR_MAX_ROWS}) — the anti-chaining bar")
+    ap.add_argument("--fold-max-span", type=float, default=FOLD_MAX_SPAN_HOURS,
+                    help=f"a fold passes on span <= this many hours, or on consistency "
+                         f"(default {FOLD_MAX_SPAN_HOURS})")
     ap.add_argument("--phrases-only", action="store_true",
                     help="anchor only on multi-word named entities")
-    ap.add_argument("--fold-max-span", type=float, default=FOLD_MAX_SPAN_HOURS,
-                    help=f"reject a fold whose rows span more than this (default {FOLD_MAX_SPAN_HOURS})")
     ap.add_argument("--list-limit", type=int, default=LIST_LIMIT,
                     help=f"how many groups to print in detail (default {LIST_LIMIT})")
     ap.add_argument("--confirm", action="store_true",
@@ -187,54 +211,60 @@ def main(argv=None):
 
     P = _load_engine()
     cur = P._paraphrase_candidate_groups(events)
-    anch = _event_anchored_candidate_groups(events, P, args.window, args.min_singles, args.phrases_only)
+    marker_sets = _event_marker_sets(events, P, args.phrases_only)
+    df = _marker_df(marker_sets)
+    anch = _event_anchored_candidate_groups(marker_sets, df, args.anchor_max_rows)
 
-    cur_sets = {frozenset(g) for g in cur}
-    anch_sets = {frozenset(g) for g in anch}
-    overlap = cur_sets & anch_sets
-    new = anch_sets - cur_sets
-    lost = cur_sets - anch_sets
+    anch_rows = set()
+    for _, g in anch:
+        anch_rows.update(g)
+    cur_rows = set()
+    for g in cur:
+        cur_rows.update(g)
+    max_size = max((len(g) for _, g in anch), default=0)
 
-    print(f"{len(events)} event(s), {len(anch)} tracker(s) worth of rows measured together\n")
+    print(f"{len(events)} event(s) measured\n")
     print(f"  shipping signal  (>=2 shared rare entities, {P.LLM_PARAPHRASE_WINDOW_HOURS}h window, "
-          f"bucket-common excluded): {len(cur)} group(s)")
-    mode = "phrases only" if args.phrases_only else f">=1 phrase or >= {args.min_singles} singles"
-    print(f"  event-anchored   ({mode}, {args.window:g}h window, no bucket-common cutoff): "
-          f"{len(anch)} group(s)")
-    print(f"  overlap {len(overlap)}  ·  NEW (recall gain) {len(new)}  ·  lost {len(lost)}\n")
+          f"bucket-common excluded): {len(cur)} group(s) covering {len(cur_rows)} row(s)")
+    mode = "phrases only" if args.phrases_only else "phrases + single proper nouns"
+    print(f"  event-anchored   (star around an anchor in <= {args.anchor_max_rows} rows, {mode}): "
+          f"{len(anch)} group(s) covering {len(anch_rows)} row(s), largest {max_size} row(s)")
+    print()
 
     guard_rejected = 0
+    consistency_passed = 0
     proposed = 0
     rows_removed = 0
     reactions = 0
     shown = 0
-    for g in sorted(anch, key=lambda g: (min(g), g)):
+    for anchor, g in sorted(anch, key=lambda ag: (min(ag[1]), ag[0])):
         gev = [events[i] for i in g]
+        member_markers = [marker_sets[i] for i in g]
         span = _group_span_hours(gev)
-        guard_ok = _fold_guard_ok(gev, args.fold_max_span)
+        ok, reason = _fold_guard_ok(member_markers, df, args.anchor_max_rows, span, args.fold_max_span)
         types = {ev.get("type") for ev in gev}
         is_reaction = bool(types & {"opinion", "analysis"})
-        in_cur = frozenset(g) in cur_sets
-        if not guard_ok:
+        if not ok:
             guard_rejected += 1
+        elif reason == "consistency":
+            consistency_passed += 1
         if is_reaction:
             reactions += 1
         if shown >= args.list_limit:
             continue
         shown += 1
-        tag = "both" if in_cur else "NEW "
-        verdict = "ok" if guard_ok else f"REJECT (span > {args.fold_max_span:g}h)"
-        print(f"  [{tag}] {len(gev)} rows · span {_fmt_span(span)} · fold-guard {verdict}"
+        verdict = "ok" if ok else f"REJECT ({reason})"
+        print(f"  anchor {anchor!r} · {len(g)} rows · span {_fmt_span(span)} · fold-guard {verdict}"
               f"{', reaction' if is_reaction else ''}:")
         for ev in gev:
             date = str(ev.get("date") or "?")[:10]
             print(f"        - {date}  {P._ev_plain_text(ev)[:88]}")
-        if args.confirm and not is_reaction and guard_ok:
+        if args.confirm and not is_reaction and ok:
             same = P._llm_confirm_paraphrase(gev)
             if same:
                 proposed += 1
-                rows_removed += len(gev) - 1
-                print(f"        -> model confirms FOLD ({len(gev)} rows -> 1)")
+                rows_removed += len(g) - 1
+                print(f"        -> model confirms FOLD ({len(g)} rows -> 1)")
             else:
                 print("        -> model says keep (different events)")
         print()
@@ -242,10 +272,13 @@ def main(argv=None):
         print(f"  … {len(anch) - args.list_limit} more group(s) not printed — raise --list-limit\n")
 
     print("summary")
-    print(f"  recall     : the event-anchored signal adds {len(new)} group(s) the shipping rule "
-          f"missed (and drops {len(lost)})")
-    print(f"  precision  : the {args.fold_max_span:g}h fold-max-span guard rejects {guard_rejected} "
-          f"of {len(anch)} group(s)" + (f"; {reactions} reaction group(s) stay put" if reactions else ""))
+    print(f"  recall     : the event-anchored signal puts {len(anch_rows)} row(s) in {len(anch)} "
+          f"bounded group(s), largest {max_size} row(s); the shipping rule groups {len(cur_rows)} "
+          f"row(s) in {len(cur)} group(s). Read the groups: the targets you measure should appear "
+          f"as their own bounded group, not inside a chain.")
+    print(f"  precision  : the guard rejects {guard_rejected} of {len(anch)} group(s)"
+          + (f"; {consistency_passed} passed on consistency rather than span" if consistency_passed else "")
+          + (f"; {reactions} reaction group(s) stay put" if reactions else ""))
     if args.confirm:
         print(f"  folds      : the model would fold {proposed} group(s), removing {rows_removed} "
               f"row(s) — read each before any bar moves")

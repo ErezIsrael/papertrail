@@ -7,11 +7,15 @@ tests the MEASUREMENT variant that lives in tools/measure-candidate-signal.py, p
 that matters most: the reshape is additive, so the shipping rule still behaves exactly as before.
 
   * a multi-word named entity stays one marker ("West Bank" is not split into west + bank);
-  * two rows sharing a named event inside the window are a candidate the shipping rule can miss —
-    the bucket-common exclusion is what hides them — and outside the window are not;
-  * two rows sharing a single proper noun are not a candidate (min_singles), and phrases_only
-    anchors only on whole multi-word names;
-  * the fold guard rejects a fold whose rows span more than the limit and allows one inside it;
+  * star grouping: two rows sharing a rare anchor are one candidate group, and a topic word carried
+    by more rows than the anchor bar never chains a busy tracker into one group — the anti-chaining
+    the first attempt lacked;
+  * the named end-to-end fixtures the site measured — a summit speech (G20 shape), a visit retelling
+    (Steinmeier shape), a multi-outlet statement (Bessent shape) — are caught as their own bounded
+    groups, and the Bessent limit is honest: with the actor named differently and no shared rare
+    marker, they are not linked;
+  * the fold guard is two-sided: it passes on span, or on consistency (a rare marker shared by every
+    member) when the span is too long, and it still rejects a topic pair sharing only a common word;
   * the harness is read-only: the knob is unchanged and the shipping rule still demands two rare.
 
 Offline: the model is stubbed, nothing is asked of an endpoint, no file is written.
@@ -21,6 +25,7 @@ Run: python tools/check-candidate-signal.py
 import importlib.util
 import os
 import sys
+from collections import Counter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -63,6 +68,20 @@ def ev(text, date, type_="reporting", tier="context", src="Outlet"):
             "attestations": [], "effective_signal": 5}
 
 
+def groups_for(M, P, events, phrases_only=False, anchor_max_rows=None):
+    """Run the event-anchored signal over a fixture; return (groups, marker_sets, df). Groups are
+    (anchor, [row indices]) — the star grouping's output."""
+    if anchor_max_rows is None:
+        anchor_max_rows = M.ANCHOR_MAX_ROWS
+    ms = M._event_marker_sets(events, P, phrases_only)
+    df = M._marker_df(ms)
+    return M._event_anchored_candidate_groups(ms, df, anchor_max_rows), ms, df
+
+
+def has_group(groups, idx_set):
+    return any(idx_set <= set(g) for _, g in groups)
+
+
 def main():
     P = load_engine()
     M = load_harness()
@@ -78,68 +97,74 @@ def main():
     ok("the single tokens are still present alongside the phrase",
        {"west", "bank"} <= markers, f"markers={sorted(markers)}")
 
-    print("\nthe event-anchored signal catches what the shipping rule's cutoff hides")
-    # "Bank" is in all five rows, so the shipping rule's bucket-common exclusion makes it common;
-    # the two West Bank rows are then left sharing only {west} — below min_shared=2 — and never
-    # become a candidate. The whole phrase "west bank" is what anchors them.
-    bank_rows = [ev("West Bank eviction reported", "2026-12-10T09:00:00+00:00"),
-                 ev("West Bank protest reported", "2026-12-10T10:00:00+00:00"),
-                 ev("Bank stocks rally", "2026-12-10T11:00:00+00:00"),
-                 ev("Bank bonds mature", "2026-12-10T12:00:00+00:00"),
-                 ev("Bank fees rise", "2026-12-10T13:00:00+00:00")]
-    cur = P._paraphrase_candidate_groups(bank_rows)
-    anch = M._event_anchored_candidate_groups(bank_rows, P)
-    ok("the shipping rule does not group the two West Bank rows (one shared rare entity)",
-       not any({0, 1} <= set(g) for g in cur), f"shipping groups={cur}")
-    ok("the event-anchored signal groups them on the shared phrase",
-       any({0, 1} <= set(g) for g in anch), f"event-anchored groups={anch}")
+    print("\nstar grouping: a shared rare anchor is one candidate group")
+    rare = [ev("Harbor Accord signed in Geneva", "2026-12-10T09:00:00+00:00"),
+            ev("Harbor Accord ratified in Geneva", "2026-12-10T15:00:00+00:00")]
+    groups, _, _ = groups_for(M, P, rare)
+    ok("two rows sharing a rare anchor form one candidate group",
+       has_group(groups, {0, 1}), f"groups={groups}")
 
-    print("\nan alphanumeric event name (G20) anchors a multi-word phrase the single rule drops")
-    g20 = [ev("G20 Summit opens in Delhi", "2026-12-14T09:00:00+00:00"),
-           ev("G20 Summit concludes", "2026-12-14T18:00:00+00:00")]
-    ok("the shipping rule misses it (G20 is not even a token it keeps, only 'summit' is shared)",
-       not any({0, 1} <= set(g) for g in P._paraphrase_candidate_groups(g20)),
-       f"shipping groups={P._paraphrase_candidate_groups(g20)}")
-    ok("the event-anchored signal catches the whole 'G20 Summit' name",
-       any({0, 1} <= set(g) for g in M._event_anchored_candidate_groups(g20, P)),
-       f"event-anchored groups={M._event_anchored_candidate_groups(g20, P)}")
+    print("\nanti-chaining: a topic word every row carries does not chain the busy tracker")
+    # Six rows all carry "Metro" — with the anchor bar at 3 rows that word is too common to anchor,
+    # so the tracker cannot chain into one group. A rare event inside it still forms its own group.
+    busy = [ev(f"Metro council discussion {i}", "2026-12-10T09:00:00+00:00") for i in range(6)]
+    busy += [ev("Harbor Accord signed in Geneva", "2026-12-10T12:00:00+00:00"),
+             ev("Harbor Accord ratified in Geneva", "2026-12-10T13:00:00+00:00")]
+    groups, _, _ = groups_for(M, P, busy, anchor_max_rows=3)
+    ok("no group is larger than the rare event inside it — the topic word anchored nothing",
+       not any(len(g) >= 4 for _, g in groups), f"groups={groups}")
+    ok("the rare event inside the busy tracker still forms its own bounded group",
+       has_group(groups, {6, 7}), f"groups={groups}")
 
-    print("\nthe window still bounds the candidate")
-    far = [ev("West Bank eviction reported", "2026-12-10T09:00:00+00:00"),
-           ev("West Bank protest reported", "2026-12-20T09:00:00+00:00")]
-    ok("the same named event ten days apart is not one candidate group",
-       M._event_anchored_candidate_groups(far, P) == [],
-       f"groups={M._event_anchored_candidate_groups(far, P)}")
+    print("\nthe named end-to-end fixtures the site measured")
+    # G20 shape — a summit speech carried across days. The shipping rule misses it (G20 is not a
+    # token it keeps); the event-anchored signal catches the whole name as one bounded group.
+    g20 = [ev("G20 Summit opens with remarks on trade", "2026-12-14T09:00:00+00:00"),
+           ev("Leaders address the G20 Summit on trade", "2026-12-15T09:00:00+00:00"),
+           ev("G20 Summit concludes with a trade statement", "2026-12-16T09:00:00+00:00")]
+    ok("the shipping rule misses the summit speech",
+       not any({0, 1, 2} <= set(g) for g in P._paraphrase_candidate_groups(g20)),
+       f"shipping={P._paraphrase_candidate_groups(g20)}")
+    g20_groups, _, _ = groups_for(M, P, g20)
+    ok("the event-anchored signal catches it as one bounded group (the G20 shape)",
+       has_group(g20_groups, {0, 1, 2}), f"groups={g20_groups}")
+    # Steinmeier shape — a visit retelling, 34h apart. Caught as one group; the guard lets it through
+    # on consistency, because the span half alone would reject it.
+    stein = [ev("Steinmeier begins his visit", "2026-12-10T09:00:00+00:00"),
+             ev("Steinmeier holds meetings during the visit", "2026-12-11T09:00:00+00:00"),
+             ev("Steinmeier concludes his visit", "2026-12-11T19:00:00+00:00")]
+    stein_groups, stein_ms, stein_df = groups_for(M, P, stein)
+    ok("a visit retelling is caught as one group (the Steinmeier shape)",
+       has_group(stein_groups, {0, 1, 2}), f"groups={stein_groups}")
+    stein_span = M._group_span_hours(stein)
+    stein_ok, stein_why = M._fold_guard_ok(stein_ms, stein_df, M.ANCHOR_MAX_ROWS, stein_span)
+    ok("the 34h visit retelling passes the guard on consistency, not span",
+       stein_ok and stein_why == "consistency",
+       f"span={stein_span:.0f}h ok={stein_ok} why={stein_why}")
+    # Bessent shape — a multi-outlet statement. Caught when the outlets share a rare event marker.
+    bessent = [ev("Bessent unveils the Gaza reconstruction plan", "2026-12-08T09:00:00+00:00"),
+               ev("US Treasury Secretary unveils the Gaza reconstruction plan", "2026-12-08T12:00:00+00:00")]
+    bessent_groups, _, _ = groups_for(M, P, bessent)
+    ok("a multi-outlet statement is caught when the outlets share a rare event marker (Bessent shape)",
+       has_group(bessent_groups, {0, 1}), f"groups={bessent_groups}")
+    # ...and the honest limit: with the actor named differently and no shared rare marker, they are
+    # not linked. Entity overlap cannot resolve an actor an outlet refuses to name.
+    bessent_alone = [ev("Bessent outlines the revenue plan", "2026-12-08T09:00:00+00:00"),
+                     ev("US Treasury Secretary outlines the revenue plan", "2026-12-08T12:00:00+00:00")]
+    alone_groups, _, _ = groups_for(M, P, bessent_alone)
+    ok("with no shared rare marker the differently-named actor is not linked — an honest limit",
+       not has_group(alone_groups, {0, 1}), f"groups={alone_groups}")
 
-    print("\na single shared proper noun is not enough; phrases_only anchors only on whole names")
-    one = [ev("Senate votes on budget", "2026-12-10T09:00:00+00:00"),
-           ev("Senate passes bill", "2026-12-11T09:00:00+00:00")]
-    ok("two rows sharing one proper noun are not a candidate (min_singles=2)",
-       M._event_anchored_candidate_groups(one, P) == [],
-       f"groups={M._event_anchored_candidate_groups(one, P)}")
-    two_singles = [ev("Vance holds Geneva talks", "2026-12-10T09:00:00+00:00"),
-                   ev("Vance meets in Geneva", "2026-12-11T09:00:00+00:00")]
-    ok("two rows sharing two proper nouns are a candidate",
-       any({0, 1} <= set(g) for g in M._event_anchored_candidate_groups(two_singles, P)),
-       f"groups={M._event_anchored_candidate_groups(two_singles, P)}")
-    ok("phrases_only drops them: Vance and Geneva are not one consecutive name",
-       M._event_anchored_candidate_groups(two_singles, P, phrases_only=True) == [],
-       f"groups={M._event_anchored_candidate_groups(two_singles, P, phrases_only=True)}")
-    ok("phrases_only keeps a whole multi-word name",
-       any({0, 1} <= set(g) for g in M._event_anchored_candidate_groups(bank_rows[:2], P, phrases_only=True)),
-       f"groups={M._event_anchored_candidate_groups(bank_rows[:2], P, phrases_only=True)}")
-
-    print("\nthe fold guard: a fold whose rows span too long is rejected before the model is asked")
-    wide = [ev("West Bank eviction reported", "2026-12-13T16:55:00+00:00"),
-            ev("West Bank homes demolished", "2026-12-16T08:52:00+00:00")]
-    ok("a group spanning ~64h is rejected by the 24h fold-max-span",
-       not M._fold_guard_ok(wide, 24), f"span={M._group_span_hours(wide):.1f}h")
-    ok("the span is measured in hours", abs(M._group_span_hours(wide) - 63.95) < 0.1,
-       f"span={M._group_span_hours(wide):.2f}h")
-    tight = [ev("Vance holds Geneva talks", "2026-12-10T09:00:00+00:00"),
-             ev("Vance meets in Geneva", "2026-12-10T21:00:00+00:00")]
-    ok("a group spanning 12h is allowed by the 24h fold-max-span",
-       M._fold_guard_ok(tight, 24), f"span={M._group_span_hours(tight):.0f}h")
+    print("\nthe fold guard is two-sided: span, or consistency when the span is too long")
+    ok_span, why_span = M._fold_guard_ok([{"vance", "geneva"}, {"vance", "geneva"}],
+                                         Counter({"vance": 2, "geneva": 2}), 25, 12.0)
+    ok("a group spanning 12h passes on span", ok_span and why_span == "span", f"why={why_span}")
+    ok_cons, why_cons = M._fold_guard_ok([{"steinmeier"}] * 3, Counter({"steinmeier": 3}), 25, 34.0)
+    ok("a 34h group sharing a rare actor passes on consistency",
+       ok_cons and why_cons == "consistency", f"why={why_cons}")
+    ok_topic, why_topic = M._fold_guard_ok([{"metro"}, {"metro"}], Counter({"metro": 50}), 25, 48.0)
+    ok("a 48h group sharing only a common topic word fails the guard",
+       not ok_topic, f"why={why_topic}")
 
     print("\nthe harness is read-only: the knob and the shipping rule are untouched")
     ok("llm_paraphrase_fold is still 0 after the measurement ran", P.LLM_PARAPHRASE_FOLD == 0,
