@@ -473,16 +473,26 @@ removes, and the entity extractor splits a multi-word name into tokens that chai
 
 So the reshape is two-sided, and a measurement that found a precision failure governs every reshape
 proposed after it. Widening the candidates alone would put more groups in front of a 50%-precision
-verdict and fail the gate harder. The recall half keeps multi-word named entities intact and anchors
-a candidate on a shared named-event marker inside a tight window; the precision half is a
-date-proximity fold guard that rejects a fold whose rows span more than about a day. A bar moves only
-on a measurement that shows recall up AND the false-merge rate held — two numbers, never one.
+verdict and fail the gate harder. The first event-anchored attempt did exactly that and chained: on
+the live archive a busy tracker became one 775-row group — transitive union-find across overlapping
+windows with no bucket-common exclusion let the topic anchor the chain — and the motivating clusters
+sat inside it, guard-rejected as a unit. The reshape that replaced it is star grouping around a rare
+anchor: each candidate group is the rows sharing one anchor marker directly, and a marker anchors
+only if its document frequency is low enough that it cannot be a topic word. The fold guard is
+two-sided — it passes on span OR on consistency (every member shares a marker rare enough to be the
+event), because the span half alone rejected a genuine 34h visit retelling the model confirmed. A bar
+moves only on a measurement that shows recall up on the named targets AND the false-merge rate held —
+two numbers, never one; a group count that scores a 775-row chain like a 3-row retelling is not
+recall.
 
 The harness for that measurement is built: `tools/measure-candidate-signal.py` runs the shipping
-signal and the event-anchored alternative over an archive export and reports both numbers, and
-`tools/check-candidate-signal.py` proves offline that the reshape is additive — the shipping rule and
-the knob are untouched. The event-anchored signal and the fold guard live in the tool, not the
-pipeline. Until the harness measures clean over the live archive, `llm_paraphrase_fold` stays at 0.
+signal and the event-anchored alternative over an archive export and reports both numbers — recall in
+rows and bounded groups, precision from the guard and, with `--confirm`, the model — and
+`tools/check-candidate-signal.py` proves offline that the reshape is additive and that the named
+end-to-end fixtures behave as claimed: a summit speech, a visit retelling, a multi-outlet statement,
+and the honest limit where the actor is named differently with no shared rare marker. The
+event-anchored signal and the fold guard live in the tool, not the pipeline. Until the harness
+measures clean over the live archive, `llm_paraphrase_fold` stays at 0.
 
 ### W8. Ask A6 — a way to ask "is any site still on the legacy header?".
 The engine cannot enumerate sites. Shape: a report that reads every site it can see (`sites/` in the
