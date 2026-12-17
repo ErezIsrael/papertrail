@@ -147,6 +147,7 @@ def cmd_sites(args):
             "languages": cfg.get("languages", []),
             "defaultLanguage": cfg.get("default_language"),
             "baseUrl": cfg.get("base_url"),
+            "legacyDataHeader": bool(cfg.get("legacy_data_header", False)),
             "state": os.path.relpath(p["state"], ROOT) + ("" if os.path.isdir(p["state"]) else " (absent)"),
             "lock": os.path.relpath(p["lock"], ROOT) + ("" if os.path.exists(p["lock"]) else " (free)"),
             "data.json": (os.path.relpath(df, ROOT) if os.path.exists(df) else "not built here"),
@@ -160,9 +161,19 @@ def cmd_sites(args):
         return 1
     for r in rows:
         print(f"◆ {r['slug']}  ({r['layout']})")
-        for k in ("dir", "languages", "baseUrl", "state", "lock", "data.json", "lastUpdated"):
+        for k in ("dir", "languages", "baseUrl", "legacyDataHeader", "state", "lock", "data.json", "lastUpdated"):
             if r.get(k) is not None:
-                print(f"    {k:12} {r[k]}")
+                print(f"    {k:16} {r[k]}")
+    # Ask A6: "is any site still on the legacy header?" The engine cannot enumerate every site an
+    # operator runs — a site in its own repository is invisible from here — so this answers for the
+    # sites it can see, and the removal of X-Peace-Paths-Data stays a decision made across all of them.
+    on = [r["slug"] for r in rows if r["legacyDataHeader"]]
+    if on:
+        print(f"\n  {len(on)} of {len(rows)} site(s) this checkout can see still publish X-Peace-Paths-Data: "
+              + ", ".join(on))
+    else:
+        print(f"\n  none of the {len(rows)} site(s) this checkout can see publish the legacy header; "
+              "a site outside this checkout is not counted here")
     return 0
 def _last_updated(path):
     if not os.path.exists(path):
